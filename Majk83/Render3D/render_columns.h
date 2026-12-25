@@ -37,64 +37,42 @@ static inline void skybox_draw_column(
     if (x < 0 || x >= WIDTH || y0 > y1) return;
     if (y0 < 0) y0 = 0;
     if (y1 >= HEIGHT) y1 = HEIGHT - 1;
+    if (y0 > y1) return;
 
     (void)anim_time;
     const float TWO_PI = 6.2831853f;
     float half_w = WIDTH * 0.5f;
-    float half_h = (HEIGHT * 0.5f) + player_pitch;
-    float focal  = half_w / 0.85f;
-
+    float focal = half_w / 0.85f;
     float u = (player_angle + atan2f((float)x - half_w, focal)) * (256.0f / TWO_PI);
     float u_floor = floorf(u);
     uint32_t sx_cell = (uint32_t)(int32_t)u_floor & 255u;
     float sx_frac = u - u_floor;
-    int horizon_y = (int)half_h;
+    int horizon_y = (int)((HEIGHT * 0.5f) + player_pitch);
     const float sky_v_scale = 128.0f / (float)HEIGHT;
-    static const uint8_t sky_palette[4][3] = {
-        { 25, 42, 82 }, { 18, 31, 64 }, { 11, 21, 47 }, { 5, 10, 27 }
-    };
+    float v = (float)(horizon_y - y0) * sky_v_scale + 64.0f;
     int last_sy_cell = -1;
     int star_active = 0;
     float star_y = 0.0f;
-    uint8_t star_r = 0, star_g = 0, star_b = 0;
 
-    float v = ((float)(horizon_y - y0) * sky_v_scale) + 64.0f;
     int idx = y0 * WIDTH + x;
     for (int y = y0; y <= y1; y++, idx += WIDTH, v -= sky_v_scale) {
-        int dy = y - horizon_y;
-        if (dy < 0) dy = -dy;
-        int band = (dy * 8) / HEIGHT;
-        if (band > 3) band = 3;
-        uint8_t r = sky_palette[band][0];
-        uint8_t g = sky_palette[band][1];
-        uint8_t b = sky_palette[band][2];
-
+        uint8_t r = 8, g = 12, b = 24;
         int sy_cell = (int)floorf(v);
         if (sy_cell != last_sy_cell) {
             last_sy_cell = sy_cell;
             star_active = 0;
-            if (sy_cell >= 0 && sy_cell < 128) {
-                uint32_t h = sky_hash2((int)sx_cell, sy_cell);
-                if ((h & 255u) < 3u) {
-                    float sx = 0.2f + 0.6f * (float)((h >> 8) & 15u) / 15.0f;
-                    if (sx_frac >= sx - 0.18f && sx_frac <= sx + 0.18f) {
-                        star_active = 1;
-                        star_y = 0.2f + 0.6f * (float)((h >> 12) & 15u) / 15.0f;
-                        uint32_t tint = (h >> 16) & 3u;
-                        if (tint == 0) {
-                            star_r = 255; star_g = 237; star_b = 194;
-                        } else if (tint == 1) {
-                            star_r = 156; star_g = 205; star_b = 255;
-                        } else {
-                            star_r = 224; star_g = 233; star_b = 255;
-                        }
-                    }
+            uint32_t h = sky_hash2((int)sx_cell, sy_cell);
+            if ((h & 255u) < 3u) {
+                float sx = 0.25f + 0.5f * (float)((h >> 8) & 15u) / 15.0f;
+                if (sx_frac >= sx - 0.08f && sx_frac <= sx + 0.08f) {
+                    star_active = 1;
+                    star_y = 0.25f + 0.5f * (float)((h >> 12) & 15u) / 15.0f;
                 }
             }
         }
         float sy_frac = v - (float)sy_cell;
-        if (star_active && sy_frac >= star_y - 0.18f && sy_frac <= star_y + 0.18f) {
-            r = star_r; g = star_g; b = star_b;
+        if (star_active && sy_frac >= star_y - 0.2f && sy_frac <= star_y + 0.2f) {
+            r = 220; g = 232; b = 255;
         }
 
         framebuffer[idx].r = r;

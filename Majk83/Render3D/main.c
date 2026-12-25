@@ -534,15 +534,6 @@ int main(void) {
     g_ed.room_layer = 0;
     strcpy(g_ed.map.magic, MAP_MAGIC);
     g_ed.map.version = MAP_VERSION;
-    int startup_load_failed = 0;
-    if (GetFileAttributesA(EDITOR_MAP_PATH) != INVALID_FILE_ATTRIBUTES) {
-        if (map_load(EDITOR_MAP_PATH, &g_ed.map)) {
-            g_ed.room_layer = input_lowest_room_layer(&g_ed.map);
-            g_ed.selected_sector = input_first_sector_on_layer(&g_ed.map, g_ed.room_layer);
-        } else {
-            startup_load_failed = 1;
-        }
-    }
 
     HINSTANCE hInst = GetModuleHandleA(NULL);
     WNDCLASSA wc = {0};
@@ -569,11 +560,6 @@ int main(void) {
         map_free(&g_ed.map);
         return 1;
     }
-    if (startup_load_failed) {
-        MessageBoxA(hwnd, "level01.map could not be loaded. The editor opened with an empty map.",
-                    "Map load failed", MB_OK | MB_ICONERROR);
-    }
-
     MSG msg;
     while (GetMessageA(&msg, NULL, 0, 0)) {
         TranslateMessage(&msg);
