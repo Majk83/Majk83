@@ -10,6 +10,14 @@ typedef struct {
     int32_t wall_idx;
 } ExteriorWall;
 
+static inline int gr_sector_visible_in_exterior_pass(
+    const Map *map, int32_t sector_id, int32_t active_layer
+) {
+    if (!map || sector_id < 0 || sector_id >= map->sector_count) return 0;
+    return (sector_id < MAX_TRACKED_SECTORS && sector_visited[sector_id]) ||
+           map->sectors[sector_id].edit_layer == active_layer;
+}
+
 static void gr_prepare_patch_index(const Map *map) {
     free(gr_patch_offsets);
     free(gr_patch_indices);
@@ -167,7 +175,8 @@ static void gr_render_exterior_walls_band(
 }
 
 static void gr_render_exterior_platforms_band(
-    const Map *map, const Player *player, const TextureAtlas *atlas, int band_x0, int band_x1
+    const Map *map, const Player *player, const TextureAtlas *atlas,
+    int32_t active_layer, int band_x0, int band_x1
 ) {
     if (!map || !player || map->platform_count <= 0 || band_x0 > band_x1) return;
 
@@ -179,7 +188,7 @@ static void gr_render_exterior_platforms_band(
 
     for (int32_t p = 0; p < map->platform_count; p++) {
         int32_t sec_id = map->platforms[p].sector_id;
-        if (sec_id < 0 || sec_id >= map->sector_count) continue;
+        if (!gr_sector_visible_in_exterior_pass(map, sec_id, active_layer)) continue;
 
         const Sector *sec = map->sectors + sec_id;
         int is_tall_or_sky = ((sec->flags & SECTOR_FLAG_NO_CEILING) != 0) ||
@@ -194,7 +203,7 @@ static void gr_render_exterior_platforms_band(
 
 static void gr_render_decals_band(
     const Map *map, const Player *player, const TextureAtlas *atlas,
-    const SortItem *decals, int decal_count, int band_x0, int band_x1
+    const SortItem *decals, int decal_count, int32_t active_layer, int band_x0, int band_x1
 ) {
     if (!map || !player || !atlas || decal_count <= 0 || band_x0 > band_x1) return;
 
@@ -206,6 +215,7 @@ static void gr_render_decals_band(
     for (int d = 0; d < decal_count; d++) {
         int32_t ent_idx = decals[d].index;
         const Entity *e = &map->entities[ent_idx];
+        if (!gr_sector_visible_in_exterior_pass(map, e->sector_id, active_layer)) continue;
         float dx = e->x - player->x, dy = e->y - player->y;
         float tz = dx * cos_a + dy * sin_a;
         float tx = -dx * sin_a + dy * cos_a;
@@ -312,10 +322,12 @@ static void render_3d_view(const Map *map, const Player *player, const TextureAt
     if (map && player && player->current_sector >= 0 && player->current_sector < map->sector_count) {
         // 2. Portal-clipped sector traversal
         int32_t start_sec = gr_find_camera_sector(map, px, py, p_eye_z, player->current_sector);
+        int32_t active_layer = map->sectors[start_sec].edit_layer;
         gr_render_sector(map, player, atlas, anim_time, start_sec, -1, -1, 0, WIDTH - 1, 0);
 
         int32_t exterior_count = 0;
         for (int32_t s = 0; s < map->sector_count; s++) {
+            if (!gr_sector_visible_in_exterior_pass(map, s, active_layer)) continue;
             const Sector *sec = &map->sectors[s];
             for (int32_t i = 0; i < sec->wall_count; i++) {
                 if (map->walls[sec->first_wall + i].next_sector < 0) exterior_count++;
@@ -326,6 +338,7 @@ static void render_3d_view(const Map *map, const Player *player, const TextureAt
         if (exterior_walls) {
             int32_t out = 0;
             for (int32_t s = 0; s < map->sector_count; s++) {
+                if (!gr_sector_visible_in_exterior_pass(map, s, active_layer)) continue;
                 const Sector *sec = &map->sectors[s];
                 for (int32_t i = 0; i < sec->wall_count; i++) {
                     int32_t wall_idx = sec->first_wall + i;
@@ -366,8 +379,8 @@ static void render_3d_view(const Map *map, const Player *player, const TextureAt
             int bx1 = bx0 + BAND_W - 1;
             if (bx1 >= WIDTH) bx1 = WIDTH - 1;
             gr_render_exterior_walls_band(map, player, atlas, exterior_walls, exterior_count, bx0, bx1);
-            gr_render_exterior_platforms_band(map, player, atlas, bx0, bx1);
-            gr_render_decals_band(map, player, atlas, decals, decal_count, bx0, bx1);
+            gr_render_exterior_platforms_band(map, player, atlas, active_layer, bx0, bx1);
+            gr_render_decals_band(map, player, atlas, decals, decal_count, active_layer, bx0, bx1);
         }
         free(exterior_walls);
         free(decals);

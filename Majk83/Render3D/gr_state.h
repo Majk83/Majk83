@@ -102,25 +102,29 @@ static inline int gr_point_in_poly(const Vec2 *verts, int count, float px, float
 }
 
 static inline int32_t gr_find_camera_sector(const Map *map, float px, float py, float eye_z, int32_t fallback) {
-    (void)eye_z;
-    float tx = px + 0.00013f;
-    float ty = py + 0.00017f;
+    if (!map || map->sector_count <= 0) return fallback;
+    float foot_z = eye_z - PLAYER_EYE_HEIGHT;
 
-    for (int32_t s = map->sector_count - 1; s >= 0; s--) {
-        const Sector *sec = map->sectors + s;
-        int inside = 0;
-        for (int32_t i = 0; i < sec->wall_count; i++) {
-            const Wall *w = map->walls + (sec->first_wall + i);
-            Vec2 a = map->vertices[w->v0];
-            Vec2 b = map->vertices[w->v1];
-            if (((a.y > ty) != (b.y > ty)) &&
-                (tx < (b.x - a.x) * (ty - a.y) / (b.y - a.y + 1e-6f) + a.x)) {
-                inside = !inside;
-            }
-        }
-        if (inside) return s;
+    if (fallback >= 0 && fallback < map->sector_count &&
+        player_point_in_sector(map, fallback, px + 0.00013f, py + 0.00017f) &&
+        foot_z >= player_eval_floor_z(map, fallback, px, py) - PLAYER_CROUCH_HEIGHT &&
+        eye_z <= player_eval_ceil_z(map, fallback, px, py) + 0.01f) {
+        return fallback;
     }
-    return fallback;
+
+    int32_t best_sector = -1;
+    float best_floor = -1e30f;
+    for (int32_t s = 0; s < map->sector_count; s++) {
+        if (!player_point_in_sector(map, s, px + 0.00013f, py + 0.00017f)) continue;
+        float floor_z = player_eval_floor_z(map, s, px, py);
+        float ceiling_z = player_eval_ceil_z(map, s, px, py);
+        if (foot_z < floor_z - PLAYER_CROUCH_HEIGHT || eye_z > ceiling_z + 0.01f) continue;
+        if (floor_z > best_floor) {
+            best_sector = s;
+            best_floor = floor_z;
+        }
+    }
+    return (best_sector >= 0) ? best_sector : fallback;
 }
 
 static inline void gr_compute_wall_uv(

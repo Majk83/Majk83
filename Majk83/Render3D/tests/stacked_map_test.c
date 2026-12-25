@@ -3,8 +3,9 @@
 #include <stddef.h>
 #include <stdio.h>
 #include <stdint.h>
+#include <string.h>
 #include "../map.h"
-#include "../player.h"
+#include "../game_renderer.h"
 
 static int nearly_equal(float a, float b) {
     return fabsf(a - b) < 0.001f;
@@ -64,6 +65,15 @@ int main(int argc, char **argv) {
     assert(sector_has_neighbor(&map, upper_corridor, tower));
     assert(nearly_equal(map.sectors[basement].floor_z, -4.0f));
     assert(nearly_equal(map.sectors[upper].floor_z, 4.0f));
+    assert(gr_find_camera_sector(&map, 0.0f, 0.0f, PLAYER_EYE_HEIGHT, 0) == 0);
+    assert(gr_find_camera_sector(&map, 0.0f, 0.0f, 4.0f + PLAYER_EYE_HEIGHT, -1) == upper);
+    assert(gr_find_camera_sector(&map, 0.0f, 0.0f, -4.0f + PLAYER_EYE_HEIGHT, -1) == basement);
+    memset(sector_visited, 0, sizeof(sector_visited));
+    assert(!gr_sector_visible_in_exterior_pass(&map, upper, 0));
+    assert(gr_sector_visible_in_exterior_pass(&map, ground_corridor, 0));
+    sector_visited[upper] = 1;
+    assert(gr_sector_visible_in_exterior_pass(&map, upper, 0));
+    sector_visited[upper] = 0;
 
     int stair_count = 0;
     int basement_lights = 0, upper_lights = 0;
