@@ -126,6 +126,7 @@ static inline void gp_apply_paint(Map *map, const TextureAtlas *atlas, int tex_d
 static inline void gp_update_window_title(HWND hwnd, const Map *map) {
     char buf[256];
     char scale_buf[32] = "";
+    char hit_detail[48] = "";
     char limits_buf[80] = "";
     const char *hit_name = "None";
     const char *scale_str = "";
@@ -148,6 +149,8 @@ static inline void gp_update_window_title(HWND hwnd, const Map *map) {
                 g_aim_target.type == AIM_HIT_LOWER_WALL) &&
                g_aim_target.wall_idx >= 0 && g_aim_target.wall_idx < map->wall_count) {
         const Wall *w = &map->walls[g_aim_target.wall_idx];
+        snprintf(hit_detail, sizeof(hit_detail), " [Sector %d Wall %d]",
+                 g_aim_target.sector_id, g_aim_target.wall_idx);
         scale_str = (w->flags & WALL_FLAG_STRETCH_TEX) ? " [4x]" : " [1x]";
         if (g_aim_target.type == AIM_HIT_MID_WALL) {
             hit_name = "Mid Wall";
@@ -205,8 +208,8 @@ static inline void gp_update_window_title(HWND hwnd, const Map *map) {
                   g_lights.dropped_occluders + g_lights.dropped_sector_assignments;
     if (dropped > 0) snprintf(limits_buf, sizeof(limits_buf), " | Lighting limits: %d", dropped);
     snprintf(buf, sizeof(buf),
-    "3D [TAB: 2D] | Aim: %s%s (Tex %d, Light %u) | Paint: Wheel/T/Y | F: Fit | [/]: Size | Q/E: Decal Z | -/+: Light | Ctrl+S%s",
-    hit_name, scale_str, tex_id, light, limits_buf);
+    "3D [TAB: 2D] | Aim: %s%s%s (Tex %d, Light %u) | Paint: Wheel/T/Y | F: Fit | [/]: Size | Q/E: Decal Z | -/+: Light | Ctrl+S%s",
+    hit_name, hit_detail, scale_str, tex_id, light, limits_buf);
     SetWindowTextA(hwnd, buf);
     }
 #endif // GAME_PAINT_H

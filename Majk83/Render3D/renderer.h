@@ -35,6 +35,8 @@ typedef struct {
     int32_t selected_sector;
     int32_t selected_platform;
     int32_t selected_patch;
+    int32_t selected_wall;
+    int wall_tex_band;
     int portal_draw_mode;
     int platform_draw_mode;
     int patch_draw_mode; // 0 = off, 1 = floor patch, 2 = ceiling patch
@@ -125,7 +127,8 @@ static void render_editor(const EditorState *ed) {
 
             float cx_w = 0.0f, cy_w = 0.0f;
             for (int32_t i = 0; i < sec->wall_count; i++) {
-                const Wall *w = &m->walls[sec->first_wall + i];
+                int32_t wall_idx = sec->first_wall + i;
+                const Wall *w = &m->walls[wall_idx];
                 Vec2 a = m->vertices[w->v0];
                 Vec2 b = m->vertices[w->v1];
                 cx_w += a.x;
@@ -137,6 +140,8 @@ static void render_editor(const EditorState *ed) {
 
                 if (is_lower) {
                     draw_line(x0, y0, x1, y1, 62, 66, 76);
+                } else if (wall_idx == ed->selected_wall) {
+                    draw_line(x0, y0, x1, y1, 255, 225, 90);
                 } else if (w->next_sector >= 0) {
                     draw_line(x0, y0, x1, y1, 70, 210, 255);
                 } else if (is_sel) {

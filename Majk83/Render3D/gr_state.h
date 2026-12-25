@@ -50,6 +50,14 @@ typedef struct {
 } AimTarget;
 
 static AimTarget g_aim_target;
+static float g_aim_target_depth;
+
+static inline void gr_set_aim_target(AimTarget target, float depth) {
+    if (depth < g_aim_target_depth) {
+        g_aim_target = target;
+        g_aim_target_depth = depth;
+    }
+}
 
 static int y_top_clip[WIDTH];
 static int y_bot_clip[WIDTH];

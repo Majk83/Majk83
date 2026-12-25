@@ -168,7 +168,7 @@ static void gr_render_exterior_walls_band(
 
                 if (x == center_x && center_y >= dy0 && center_y <= dy1 &&
                     fabsf(zbuf[(HEIGHT / 2) * WIDTH + x] - z) < 1e-3f) {
-                    g_aim_target = (AimTarget){AIM_HIT_MID_WALL, s, w_idx, -1, -1};
+                    gr_set_aim_target((AimTarget){AIM_HIT_MID_WALL, s, w_idx, -1, -1}, z);
                 }
         }
     }
@@ -284,7 +284,7 @@ static void gr_render_decals_band(
                 framebuffer[idx].a = 255;
 
                 if (x == center_x && y == center_y) {
-                    g_aim_target = (AimTarget){AIM_HIT_DECAL, e->sector_id, ent_idx, -1, -1};
+                    gr_set_aim_target((AimTarget){AIM_HIT_DECAL, e->sector_id, ent_idx, -1, -1}, tz);
                 }
             }
         }
@@ -313,6 +313,7 @@ static void render_3d_view(const Map *map, const Player *player, const TextureAt
     memset(wall_in_stack, 0, sizeof(wall_in_stack));
     memset(sector_visited, 0, sizeof(sector_visited));
     g_aim_target = (AimTarget){AIM_HIT_NONE, -1, -1, -1, -1};
+    g_aim_target_depth = 1e30f;
 
     float px = player ? player->x : 0.0f;
     float py = player ? player->y : 0.0f;

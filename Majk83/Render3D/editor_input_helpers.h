@@ -51,6 +51,8 @@ typedef struct {
     int32_t selected_sector;
     int32_t selected_platform;
     int32_t selected_patch;
+    int32_t selected_wall;
+    int wall_tex_band;
     int portal_draw_mode;
     int platform_draw_mode;
     int patch_draw_mode; // 0 = off, 1 = floor patch, 2 = ceiling patch
@@ -83,6 +85,22 @@ static inline int input_point_in_poly(const Vec2 *verts, int count, float px, fl
         }
     }
     return inside;
+}
+
+static inline void input_cycle_selected_wall_texture(EditorContext *ed, int delta, int32_t texture_count) {
+    if (!ed || texture_count <= 0 ||
+        ed->selected_wall < 0 || ed->selected_wall >= ed->map.wall_count) return;
+
+    Wall *wall = &ed->map.walls[ed->selected_wall];
+    int32_t *texture = NULL;
+    if (ed->wall_tex_band == 0) texture = &wall->middle_tex;
+    else if (ed->wall_tex_band == 1) texture = &wall->upper_tex;
+    else if (ed->wall_tex_band == 2) texture = &wall->lower_tex;
+    if (!texture) return;
+
+    int32_t tex_id = *texture % texture_count;
+    if (tex_id < 0) tex_id += texture_count;
+    *texture = (tex_id + delta + texture_count) % texture_count;
 }
 
 static inline int input_sector_is_layer(const Map *m, int32_t sector_id, int32_t room_layer) {
@@ -125,6 +143,51 @@ static inline int32_t input_find_sector_at(const Map *m, float wx, float wy, int
         if (inside) return s;
     }
     return -1;
+}
+
+static inline int32_t input_find_wall_near(
+    const Map *m, float wx, float wy, float radius, int32_t room_layer
+) {
+    if (!m || radius < 0.0f) return -1;
+    int32_t point_sector = input_find_sector_at(m, wx, wy, room_layer);
+    float max_dist_sq = radius * radius;
+    float nearest_dist_sq = max_dist_sq;
+    int32_t nearest_wall = -1;
+    int nearest_is_point_sector = 0;
+
+    for (int32_t s = 0; s < m->sector_count; s++) {
+        const Sector *sec = &m->sectors[s];
+        if (sec->edit_layer != room_layer) continue;
+        for (int32_t i = 0; i < sec->wall_count; i++) {
+            int32_t wall_idx = sec->first_wall + i;
+            const Wall *wall = &m->walls[wall_idx];
+            Vec2 a = m->vertices[wall->v0];
+            Vec2 b = m->vertices[wall->v1];
+            float dx = b.x - a.x;
+            float dy = b.y - a.y;
+            float length_sq = dx * dx + dy * dy;
+            if (length_sq <= 1e-6f) continue;
+
+            float t = ((wx - a.x) * dx + (wy - a.y) * dy) / length_sq;
+            if (t < 0.0f) t = 0.0f;
+            else if (t > 1.0f) t = 1.0f;
+            float px = a.x + t * dx;
+            float py = a.y + t * dy;
+            float dist_x = wx - px;
+            float dist_y = wy - py;
+            float dist_sq = dist_x * dist_x + dist_y * dist_y;
+            int is_point_sector = (s == point_sector);
+            if (dist_sq > max_dist_sq) continue;
+            if (nearest_wall < 0 || dist_sq < nearest_dist_sq - 1e-6f ||
+                (fabsf(dist_sq - nearest_dist_sq) <= 1e-6f &&
+                 is_point_sector && !nearest_is_point_sector)) {
+                nearest_dist_sq = dist_sq;
+                nearest_wall = wall_idx;
+                nearest_is_point_sector = is_point_sector;
+            }
+        }
+    }
+    return nearest_wall;
 }
 
 static inline int32_t input_find_platform_at(const Map *m, float wx, float wy, int32_t room_layer) {

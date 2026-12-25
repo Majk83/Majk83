@@ -208,7 +208,7 @@ static inline void gr_render_sector(
                     ceil_occlude_y[x] = c_end + 1;
                 }
                 if (!sec_no_ceil && x == center_x && center_y >= y_top_clip[x] && center_y <= c_end) {
-                    g_aim_target = (AimTarget){AIM_HIT_CEILING, sec_id, -1, -1, hit_patch};
+                    gr_set_aim_target((AimTarget){AIM_HIT_CEILING, sec_id, -1, -1, hit_patch}, z);
                 }
             }
 
@@ -220,7 +220,7 @@ static inline void gr_render_sector(
                                     rdx, rdy, floor_cos, floor_sin, floor_scroll_x, floor_scroll_y, floor_tex, sec_light, 0,
                                     entry_z[x], &hit_patch);
                 if (x == center_x && center_y >= f_start && center_y <= y_bot_clip[x]) {
-                    g_aim_target = (AimTarget){AIM_HIT_FLOOR, sec_id, -1, -1, hit_patch};
+                    gr_set_aim_target((AimTarget){AIM_HIT_FLOOR, sec_id, -1, -1, hit_patch}, z);
                 }
             }
 
@@ -234,7 +234,7 @@ static inline void gr_render_sector(
 
                 gr_draw_vline_z(x, dy0, dy1, y_ceil_f, y_floor_f, z, sec_no_ceil, wall_u, v_top, v_bot, mid_tex, sr, sg, sb);
                 if (x == center_x && center_y >= dy0 && center_y <= dy1) {
-                    g_aim_target = (AimTarget){AIM_HIT_MID_WALL, sec_id, cur_wall_idx, -1, -1};
+                    gr_set_aim_target((AimTarget){AIM_HIT_MID_WALL, sec_id, cur_wall_idx, -1, -1}, z);
                 }
 
                 int occ_y0 = (dy0 < 0) ? 0 : dy0;
@@ -276,7 +276,7 @@ static inline void gr_render_sector(
                                            &wall_u, &v_top, &v_bot);
                         gr_draw_vline_z(x, uy0, uy1, y_ceil_f, ny_ceil_f, z, sec_no_ceil, wall_u, v_top, v_bot, upper_tex, sr, sg, sb);
                         if (x == center_x && center_y >= uy0 && center_y <= uy1) {
-                            g_aim_target = (AimTarget){AIM_HIT_UPPER_WALL, sec_id, cur_wall_idx, -1, -1};
+                            gr_set_aim_target((AimTarget){AIM_HIT_UPPER_WALL, sec_id, cur_wall_idx, -1, -1}, z);
                         }
                         if (ny_ceil > open_top) open_top = ny_ceil;
                     } else if (y_ceil > open_top) {
@@ -292,7 +292,7 @@ static inline void gr_render_sector(
                                            &wall_u, &v_top, &v_bot);
                         gr_draw_vline_z(x, uy0, uy1, ny_ceil_f, y_ceil_f, z, sec_no_ceil, wall_u, v_top, v_bot, upper_tex, sr, sg, sb);
                         if (x == center_x && center_y >= uy0 && center_y <= uy1) {
-                            g_aim_target = (AimTarget){AIM_HIT_UPPER_WALL, sec_id, cur_wall_idx, -1, -1};
+                            gr_set_aim_target((AimTarget){AIM_HIT_UPPER_WALL, sec_id, cur_wall_idx, -1, -1}, z);
                         }
                         if (ny_ceil > open_top) open_top = ny_ceil;
                     } else if (y_ceil > open_top) {
@@ -315,7 +315,7 @@ static inline void gr_render_sector(
                                        &wall_u, &v_top, &v_bot);
                     gr_draw_vline_z(x, ly0, ly1, ny_floor_f, y_floor_f, z, sec_no_ceil, wall_u, v_top, v_bot, lower_tex, sr, sg, sb);
                     if (x == center_x && center_y >= ly0 && center_y <= ly1) {
-                        g_aim_target = (AimTarget){AIM_HIT_LOWER_WALL, sec_id, cur_wall_idx, -1, -1};
+                        gr_set_aim_target((AimTarget){AIM_HIT_LOWER_WALL, sec_id, cur_wall_idx, -1, -1}, z);
                     }
                 }
 

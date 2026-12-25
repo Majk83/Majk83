@@ -111,6 +111,15 @@ static void hud_draw_text(HDC hdc, int win_w, int win_h, const EditorState *ed) 
                  (l->type_id == ENTITY_TYPE_LIGHT_FLICKER) ? "Flicker" : "Static",
                  hov_light, lp->name, rad, pwr);
         SetTextColor(hdc, RGB(lp->ui_r, lp->ui_g, lp->ui_b));
+    } else if (ed->selected_wall >= 0 && ed->selected_wall < m->wall_count) {
+        const Wall *wall = &m->walls[ed->selected_wall];
+        const char *band_name = (ed->wall_tex_band == 1) ? "Upper" :
+                                (ed->wall_tex_band == 2) ? "Lower" : "Middle";
+        int32_t tex_id = (ed->wall_tex_band == 1) ? wall->upper_tex :
+                         (ed->wall_tex_band == 2) ? wall->lower_tex : wall->middle_tex;
+        snprintf(line2, sizeof(line2), "Wall #%d | %s texture: %d [T/Y] | G: Change wall band",
+                 ed->selected_wall, band_name, tex_id);
+        SetTextColor(hdc, RGB(255, 225, 90));
     } else if (ed->selected_patch >= 0 && m->patch_count > ed->selected_patch) {
         const SurfacePatch *sp = &m->patches[ed->selected_patch];
         snprintf(line2, sizeof(line2),
@@ -141,7 +150,7 @@ static void hud_draw_text(HDC hdc, int win_w, int win_h, const EditorState *ed) 
     }
     TextOutA(hdc, 12, 29, line2, (int)strlen(line2));
 
-    const char *line3 = "Draw: LMB Sector | B Platform | U Patch (Shift+U Ceil) | M Portal | O Light | K Decal | P Spawn";
+    const char *line3 = "Shift+LMB near wall: Select side | T/Y: Texture | G: Wall band | Draw: LMB Sector | B Platform | U Patch | M Portal | O Light | K Decal | P Spawn";
     SetTextColor(hdc, RGB(165, 180, 205));
     TextOutA(hdc, 12, 50, line3, (int)strlen(line3));
 

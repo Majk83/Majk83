@@ -120,16 +120,19 @@ static int point_strictly_on_segment(Vec2 p, Vec2 a, Vec2 b) {
     return (dot > 0.001f && len_sq - 0.001f > dot);
 }
 
-static void split_walls_at_vertex(Map *m, int32_t v_idx, int32_t max_sector, int32_t room_layer) {
+static void split_walls_at_vertex(
+    Map *m, int32_t v_idx, int32_t max_sector, int32_t room_layer, int all_layers
+) {
     if (0 > v_idx) return;
     Vec2 p = m->vertices[v_idx];
 
     for (int32_t s = 0; max_sector > s; s++) {
         Sector *sec = m->sectors + s;
-        if (sec->edit_layer != room_layer) continue;
+        if (!all_layers && sec->edit_layer != room_layer) continue;
         for (int32_t w_i = sec->first_wall; sec->first_wall + sec->wall_count > w_i; w_i++) {
             Wall *w = m->walls + w_i;
             if (w->v0 == v_idx || w->v1 == v_idx) continue;
+            if (all_layers && w->next_sector >= 0) continue;
 
             Vec2 a = m->vertices[w->v0];
             Vec2 b = m->vertices[w->v1];
@@ -245,7 +248,7 @@ static void commit_sector(Map *m, Vec2 *pts, int count, int32_t room_layer) {
     for (int i = 0; poly_count > i; i++) {
         int32_t v = get_or_add_vertex(m, poly[i].x, poly[i].y);
         if (v < 0) { free(poly); return; }
-        split_walls_at_vertex(m, v, new_sec_idx, room_layer);
+        split_walls_at_vertex(m, v, new_sec_idx, room_layer, 0);
     }
 
     Wall *tmp_walls = (Wall *)realloc(m->walls, (size_t)(m->wall_count + poly_count) * sizeof(Wall));
@@ -294,8 +297,8 @@ static void editor_create_portal_between(Map *m, Vec2 p0, Vec2 p1, int32_t room_
     int32_t v1 = get_or_add_vertex(m, p1.x, p1.y);
     if (0 > v0 || 0 > v1 || v0 == v1) return;
 
-    split_walls_at_vertex(m, v0, m->sector_count, room_layer);
-    split_walls_at_vertex(m, v1, m->sector_count, room_layer);
+    split_walls_at_vertex(m, v0, m->sector_count, room_layer, 1);
+    split_walls_at_vertex(m, v1, m->sector_count, room_layer, 1);
 
     int32_t sec_a = -1, wall_a = -1;
     int32_t sec_b = -1, wall_b = -1;
@@ -318,6 +321,28 @@ static void editor_create_portal_between(Map *m, Vec2 p0, Vec2 p1, int32_t room_
         }
     }
 
+    if (sec_a >= 0 && sec_b < 0) {
+        const Wall *source = m->walls + wall_a;
+        int32_t match_count = 0;
+        for (int32_t s = 0; m->sector_count > s; s++) {
+            const Sector *sec = m->sectors + s;
+            if (sec->edit_layer == room_layer || s == sec_a) continue;
+            for (int32_t i = 0; sec->wall_count > i; i++) {
+                int32_t w_idx = sec->first_wall + i;
+                const Wall *w = m->walls + w_idx;
+                if (w->v0 == source->v1 && w->v1 == source->v0) {
+                    sec_b = s;
+                    wall_b = w_idx;
+                    match_count++;
+                }
+            }
+        }
+        if (match_count != 1) {
+            sec_b = -1;
+            wall_b = -1;
+        }
+    }
+
     if (0 > sec_a || 0 > sec_b) return;
 
     for (int32_t i = 0; m->portal_count > i; i++) {
@@ -337,6 +362,8 @@ static void editor_create_portal_between(Map *m, Vec2 p0, Vec2 p1, int32_t room_
             return;
         }
     }
+
+    if (m->walls[wall_a].next_sector >= 0 || m->walls[wall_b].next_sector >= 0) return;
 
     Portal *tmp = (Portal *)realloc(m->portals, (size_t)(m->portal_count + 1) * sizeof(Portal));
     if (!tmp) return;
@@ -416,7 +443,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
             if (wParam == 'L' && (GetKeyState(VK_CONTROL) & 0x8000)) {
                 g_player_spawned = 0;
             }
-            input_on_keydown(hwnd, &g_ed, wParam);
+            input_on_keydown(hwnd, &g_ed, wParam, g_textures.count);
             return 0;
 
         case WM_LBUTTONDOWN:
@@ -483,6 +510,8 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
                     .selected_sector = g_ed.selected_sector,
                     .selected_platform = g_ed.selected_platform,
                     .selected_patch = g_ed.selected_patch,
+                    .selected_wall = g_ed.selected_wall,
+                    .wall_tex_band = g_ed.wall_tex_band,
                     .portal_draw_mode = g_ed.portal_draw_mode,
                     .platform_draw_mode = g_ed.platform_draw_mode,
                     .patch_draw_mode = g_ed.patch_draw_mode,
@@ -530,6 +559,7 @@ int main(void) {
     g_ed.selected_sector = -1;
     g_ed.selected_platform = -1;
     g_ed.selected_patch = -1;
+    g_ed.selected_wall = -1;
     g_ed.view_layer = VIEW_LAYER_ALL;
     g_ed.room_layer = 0;
     strcpy(g_ed.map.magic, MAP_MAGIC);

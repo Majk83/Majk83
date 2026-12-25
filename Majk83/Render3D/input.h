@@ -23,6 +23,20 @@ static void input_on_lbuttondown(HWND hwnd, EditorContext *ed, int sx, int sy) {
 
     // Layer-aware Shift+Click selection
     if (shift_down && ed->draft_count == 0 && !ed->portal_draw_mode && !ed->platform_draw_mode && !ed->patch_draw_mode) {
+        if (ed->view_layer != VIEW_LAYER_PLATFORMS) {
+            int32_t hit_wall = input_find_wall_near(
+                &ed->map, raw_wx, raw_wy, 6.0f / ed->cam_zoom, ed->room_layer);
+            if (hit_wall >= 0) {
+                ed->selected_wall = hit_wall;
+                ed->wall_tex_band = 0;
+                ed->selected_sector = -1;
+                ed->selected_platform = -1;
+                ed->selected_patch = -1;
+                InvalidateRect(hwnd, NULL, FALSE);
+                return;
+            }
+        }
+        ed->selected_wall = -1;
         if (ed->view_layer == VIEW_LAYER_PLATFORMS) {
             int32_t hit_plat = input_find_platform_at(&ed->map, raw_wx, raw_wy, ed->room_layer);
             if (hit_plat >= 0) {
@@ -166,7 +180,7 @@ static void input_on_wheel(HWND hwnd, EditorContext *ed, int delta) {
     InvalidateRect(hwnd, NULL, FALSE);
 }
 
-static void input_on_keydown(HWND hwnd, EditorContext *ed, WPARAM wParam) {
+static void input_on_keydown(HWND hwnd, EditorContext *ed, WPARAM wParam, int32_t texture_count) {
     if (!ed) return;
     int ctrl  = (GetAsyncKeyState(VK_CONTROL) & 0x8000) != 0;
     int shift = (GetAsyncKeyState(VK_SHIFT) & 0x8000) != 0;
@@ -179,6 +193,7 @@ static void input_on_keydown(HWND hwnd, EditorContext *ed, WPARAM wParam) {
         ed->selected_sector = -1;
         ed->selected_platform = -1;
         ed->selected_patch = -1;
+        ed->selected_wall = -1;
         InvalidateRect(hwnd, NULL, FALSE);
         return;
     }
@@ -198,6 +213,7 @@ static void input_on_keydown(HWND hwnd, EditorContext *ed, WPARAM wParam) {
             ed->selected_sector = input_first_sector_on_layer(&ed->map, ed->room_layer);
             ed->selected_platform = -1;
             ed->selected_patch = -1;
+            ed->selected_wall = -1;
             SetWindowTextA(hwnd, "2.5D Map Editor - Loaded level01.map!");
             InvalidateRect(hwnd, NULL, FALSE);
         } else {
@@ -211,6 +227,7 @@ static void input_on_keydown(HWND hwnd, EditorContext *ed, WPARAM wParam) {
         else               ed->view_layer = (int)(wParam - '1');
         ed->selected_platform = -1;
         ed->selected_patch = -1;
+        ed->selected_wall = -1;
         InvalidateRect(hwnd, NULL, FALSE);
         return;
     }
@@ -289,6 +306,24 @@ static void input_on_keydown(HWND hwnd, EditorContext *ed, WPARAM wParam) {
         if (wParam == 'V') { uint16_t pwr = (l->tag > 0) ? l->tag : 135; l->tag = (pwr >= 270) ? 75 : (uint16_t)(pwr + 45); InvalidateRect(hwnd, NULL, FALSE); return; }
         if (wParam == VK_OEM_4) { float r = (l->angle > 0.1f) ? l->angle : DEFAULT_LIGHT_RADIUS; l->angle = (r - 0.5f < 1.0f) ? 1.0f : (r - 0.5f); InvalidateRect(hwnd, NULL, FALSE); return; }
         if (wParam == VK_OEM_6) { float r = (l->angle > 0.1f) ? l->angle : DEFAULT_LIGHT_RADIUS; l->angle = (r + 0.5f > 20.0f) ? 20.0f : (r + 0.5f); InvalidateRect(hwnd, NULL, FALSE); return; }
+    }
+
+    if (ed->selected_wall >= 0 && ed->selected_wall < ed->map.wall_count) {
+        if (wParam == 'T') {
+            input_cycle_selected_wall_texture(ed, 1, texture_count);
+            InvalidateRect(hwnd, NULL, FALSE);
+            return;
+        }
+        if (wParam == 'Y') {
+            input_cycle_selected_wall_texture(ed, -1, texture_count);
+            InvalidateRect(hwnd, NULL, FALSE);
+            return;
+        }
+        if (wParam == 'G') {
+            ed->wall_tex_band = (ed->wall_tex_band + 1) % 3;
+            InvalidateRect(hwnd, NULL, FALSE);
+            return;
+        }
     }
 
     if (wParam == 'H' && ed->selected_sector >= 0 && ed->selected_sector < ed->map.sector_count) {
@@ -372,6 +407,7 @@ static void input_on_keydown(HWND hwnd, EditorContext *ed, WPARAM wParam) {
         ed->selected_sector = -1;
         ed->selected_platform = -1;
         ed->selected_patch = -1;
+        ed->selected_wall = -1;
         InvalidateRect(hwnd, NULL, FALSE);
     }
 }

@@ -26,10 +26,10 @@ static inline void gr_draw_platform_flat(
 
         zbuf[idx] = row_z;
         if (x == WIDTH / 2 && y == HEIGHT / 2) {
-            g_aim_target = (AimTarget){
+            gr_set_aim_target((AimTarget){
                 is_bottom ? AIM_HIT_PLATFORM_BOTTOM : AIM_HIT_PLATFORM_TOP,
                 sec_id, -1, plat_idx, -1
-            };
+            }, row_z);
         }
 
         float wx = px + rdx * row_z;
@@ -190,7 +190,8 @@ static inline void gr_render_platform(
 
                     if (x == WIDTH / 2 && HEIGHT / 2 >= dy0_c && HEIGHT / 2 <= dy1_c &&
                         fabsf(zbuf[(HEIGHT / 2) * WIDTH + x] - z) < 1e-3f) {
-                        g_aim_target = (AimTarget){AIM_HIT_PLATFORM_SIDE, plat->sector_id, i, plat_idx, -1};
+                        gr_set_aim_target(
+                            (AimTarget){AIM_HIT_PLATFORM_SIDE, plat->sector_id, i, plat_idx, -1}, z);
                     }
                 }
             } else {
