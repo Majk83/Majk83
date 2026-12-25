@@ -1,0 +1,7 @@
+layers sectors/solid
+delete sector option
+lights betwean sectors blended nicely 
+lights not seen from a distant 
+high pilar disapear when close to wall that block view ***
+big performance issue / not using full CPU power / not using all cores
+floor/ceiling angle differences/calculation
