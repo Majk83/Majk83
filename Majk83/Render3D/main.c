@@ -387,8 +387,8 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
                 if (wParam == VK_ESCAPE) {
                     editor_toggle_3d_mode(hwnd);
                 } else if (wParam == 'S' && (GetKeyState(VK_CONTROL) & 0x8000)) {
-                    if (map_save("level01.map", &g_ed.map)) {
-                        SetWindowTextA(hwnd, "3D Visual Mode - Saved level01.map!");
+                    if (map_save(EDITOR_MAP_PATH, &g_ed.map)) {
+                        SetWindowTextA(hwnd, "3D Visual Mode - Saved level_stacked.map!");
                     } else {
                         SetWindowTextA(hwnd, "3D Visual Mode - Save failed!");
                     }
@@ -535,8 +535,8 @@ int main(void) {
     strcpy(g_ed.map.magic, MAP_MAGIC);
     g_ed.map.version = MAP_VERSION;
     int startup_load_failed = 0;
-    if (GetFileAttributesA("level01.map") != INVALID_FILE_ATTRIBUTES) {
-        if (map_load("level01.map", &g_ed.map)) {
+    if (GetFileAttributesA(EDITOR_MAP_PATH) != INVALID_FILE_ATTRIBUTES) {
+        if (map_load(EDITOR_MAP_PATH, &g_ed.map)) {
             g_ed.room_layer = input_lowest_room_layer(&g_ed.map);
             g_ed.selected_sector = input_first_sector_on_layer(&g_ed.map, g_ed.room_layer);
         } else {
@@ -570,7 +570,7 @@ int main(void) {
         return 1;
     }
     if (startup_load_failed) {
-        MessageBoxA(hwnd, "level01.map could not be loaded. The editor opened with an empty map.",
+        MessageBoxA(hwnd, "level_stacked.map could not be loaded. The editor opened with an empty map.",
                     "Map load failed", MB_OK | MB_ICONERROR);
     }
 

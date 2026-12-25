@@ -184,21 +184,21 @@ static void input_on_keydown(HWND hwnd, EditorContext *ed, WPARAM wParam) {
     }
 
     if (ctrl && wParam == 'S') {
-        if (map_save("level01.map", &ed->map)) {
-            SetWindowTextA(hwnd, "2.5D Map Editor - Saved level01.map!");
+        if (map_save(EDITOR_MAP_PATH, &ed->map)) {
+            SetWindowTextA(hwnd, "2.5D Map Editor - Saved level_stacked.map!");
         } else {
             SetWindowTextA(hwnd, "2.5D Map Editor - Save failed!");
         }
         return;
     }
     if (ctrl && wParam == 'L') {
-        if (map_load("level01.map", &ed->map)) {
+        if (map_load(EDITOR_MAP_PATH, &ed->map)) {
             ed->draft_count = 0;
             ed->room_layer = input_lowest_room_layer(&ed->map);
             ed->selected_sector = input_first_sector_on_layer(&ed->map, ed->room_layer);
             ed->selected_platform = -1;
             ed->selected_patch = -1;
-            SetWindowTextA(hwnd, "2.5D Map Editor - Loaded level01.map!");
+            SetWindowTextA(hwnd, "2.5D Map Editor - Loaded level_stacked.map!");
             InvalidateRect(hwnd, NULL, FALSE);
         } else {
             SetWindowTextA(hwnd, "2.5D Map Editor - Load failed; current map preserved.");

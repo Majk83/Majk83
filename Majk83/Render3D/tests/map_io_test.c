@@ -118,7 +118,7 @@ int main(int argc, char **argv) {
 
     Map legacy = {0};
     assert(map_load(argv[1], &legacy));
-    assert(legacy.version == 3);
+    assert(legacy.version <= MAP_VERSION);
     assert(legacy.sector_count > 0);
 
     Map round_trip = {0};

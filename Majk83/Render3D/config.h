@@ -7,5 +7,6 @@
 #define TEX_H 64
 
 #define ASSETS_DIR "graph_assets\\"
+#define EDITOR_MAP_PATH "level_stacked.map"
 
 #endif // CORE_CONFIG_H
