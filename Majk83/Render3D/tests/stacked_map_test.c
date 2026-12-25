@@ -82,7 +82,13 @@ int main(int argc, char **argv) {
         const Platform *platform = &map.platforms[i];
         if (platform->sector_id == tower &&
             platform->top_z > -4.0f && platform->top_z <= 4.0f &&
-            platform->vert_count == 4) stair_count++;
+            platform->vert_count == 4 &&
+            fabsf((platform->top_z - platform->bottom_z) - 0.30f) < 0.01f) {
+            stair_count++;
+            for (int side = 0; side < platform->vert_count; side++) {
+                assert(platform->side_tex[side] == 10);
+            }
+        }
     }
     for (int32_t i = 0; i < map.entity_count; i++) {
         const Entity *entity = &map.entities[i];
@@ -100,7 +106,7 @@ int main(int argc, char **argv) {
             if (entity->sector_id == tower) tower_sprites++;
         }
     }
-    assert(stair_count >= 24);
+    assert(stair_count == 24);
     assert(basement_lights >= 2 && upper_lights >= 2);
     assert(basement_sprites >= 2 && upper_sprites >= 2 && tower_sprites >= 1);
 
