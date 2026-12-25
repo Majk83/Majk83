@@ -388,7 +388,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
                     editor_toggle_3d_mode(hwnd);
                 } else if (wParam == 'S' && (GetKeyState(VK_CONTROL) & 0x8000)) {
                     if (map_save(EDITOR_MAP_PATH, &g_ed.map)) {
-                        SetWindowTextA(hwnd, "3D Visual Mode - Saved level_stacked.map!");
+                        SetWindowTextA(hwnd, "3D Visual Mode - Saved level01.map!");
                     } else {
                         SetWindowTextA(hwnd, "3D Visual Mode - Save failed!");
                     }
@@ -570,7 +570,7 @@ int main(void) {
         return 1;
     }
     if (startup_load_failed) {
-        MessageBoxA(hwnd, "level_stacked.map could not be loaded. The editor opened with an empty map.",
+        MessageBoxA(hwnd, "level01.map could not be loaded. The editor opened with an empty map.",
                     "Map load failed", MB_OK | MB_ICONERROR);
     }
 

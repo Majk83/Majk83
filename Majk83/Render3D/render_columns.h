@@ -14,7 +14,7 @@ static int32_t *gr_patch_offsets;
 static int32_t *gr_patch_indices;
 
 static inline uint32_t sky_hash2(int x, int y) {
-    uint32_t h = (uint32_t)(x * 374761393 + y * 668265263);
+    uint32_t h = (uint32_t)x * 374761393u + (uint32_t)y * 668265263u;
     h = (h ^ (h >> 13)) * 1274126177u;
     return h ^ (h >> 16);
 }
@@ -38,66 +38,68 @@ static inline void skybox_draw_column(
     if (y0 < 0) y0 = 0;
     if (y1 >= HEIGHT) y1 = HEIGHT - 1;
 
+    (void)anim_time;
     const float TWO_PI = 6.2831853f;
     float half_w = WIDTH * 0.5f;
     float half_h = (HEIGHT * 0.5f) + player_pitch;
     float focal  = half_w / 0.85f;
 
-    float col_ang = player_angle + atan2f((float)x - half_w, focal) + anim_time * 0.008f;
-    float u_wrap  = col_ang * (2048.0f / TWO_PI);
-    int sx_cell   = (int)floorf(u_wrap) & 2047;
-    float sx_frac = u_wrap - floorf(u_wrap);
+    float u = (player_angle + atan2f((float)x - half_w, focal)) * (256.0f / TWO_PI);
+    float u_floor = floorf(u);
+    uint32_t sx_cell = (uint32_t)(int32_t)u_floor & 255u;
+    float sx_frac = u - u_floor;
+    int horizon_y = (int)half_h;
+    const float sky_v_scale = 128.0f / (float)HEIGHT;
+    static const uint8_t sky_palette[4][3] = {
+        { 25, 42, 82 }, { 18, 31, 64 }, { 11, 21, 47 }, { 5, 10, 27 }
+    };
+    int last_sy_cell = -1;
+    int star_active = 0;
+    float star_y = 0.0f;
+    uint8_t star_r = 0, star_g = 0, star_b = 0;
 
+    float v = ((float)(horizon_y - y0) * sky_v_scale) + 64.0f;
     int idx = y0 * WIDTH + x;
-    for (int y = y0; y <= y1; y++, idx += WIDTH) {
-        float dy      = half_h - (float)y;
-        float v_ang   = atan2f(dy, focal);
-        float horizon = 1.0f - fabsf(v_ang) * 0.90f;
-        if (horizon < 0.0f) horizon = 0.0f;
-        float h2 = horizon * horizon;
+    for (int y = y0; y <= y1; y++, idx += WIDTH, v -= sky_v_scale) {
+        int dy = y - horizon_y;
+        if (dy < 0) dy = -dy;
+        int band = (dy * 8) / HEIGHT;
+        if (band > 3) band = 3;
+        uint8_t r = sky_palette[band][0];
+        uint8_t g = sky_palette[band][1];
+        uint8_t b = sky_palette[band][2];
 
-        float r = 4.0f  + 16.0f * h2;
-        float g = 6.0f  + 20.0f * h2;
-        float b = 14.0f + 40.0f * h2;
-
-        if (dy > 0.0f) {
-            float sky_fade = (dy < 70.0f) ? (dy / 70.0f) : 1.0f;
-            float v_coord  = v_ang * (1024.0f / 1.5707963f);
-            int sy_cell    = (int)floorf(v_coord);
-            float sy_frac  = v_coord - floorf(v_coord);
-            uint32_t h     = sky_hash2(sx_cell, sy_cell);
-
-            if ((h & 2047u) < 28u) {
-                float jx = 0.25f + 0.50f * ((float)((h >> 11) & 15u) / 15.0f);
-                float jy = 0.25f + 0.50f * ((float)((h >> 15) & 15u) / 15.0f);
-                float dx_c = sx_frac - jx;
-                float dy_c = sy_frac - jy;
-                float dist_sq = dx_c * dx_c + dy_c * dy_c;
-
-                if (dist_sq < 0.18f) {
-                    float core     = 1.0f - (dist_sq / 0.18f);
-                    float speed    = 1.6f + (float)((h >> 19) & 7u) * 0.45f;
-                    float phase    = (float)(h & 255u) * 0.1f;
-                    float twinkle  = 0.62f + 0.26f * sinf(anim_time * speed + phase)
-                                           + 0.12f * cosf(anim_time * speed * 1.7f - phase);
-                    float base_mag = 0.45f + 0.55f * ((float)((h >> 22) & 15u) / 15.0f);
-                    float lum      = 250.0f * core * base_mag * twinkle * sky_fade;
-
-                    uint32_t tint = (h >> 26) & 3u;
-                    r += lum * (tint == 1 ? 1.08f : (tint == 2 ? 0.80f : 0.96f));
-                    g += lum * (tint == 2 ? 0.92f : 0.96f);
-                    b += lum * (tint == 2 ? 1.12f : (tint == 1 ? 0.78f : 1.00f));
+        int sy_cell = (int)floorf(v);
+        if (sy_cell != last_sy_cell) {
+            last_sy_cell = sy_cell;
+            star_active = 0;
+            if (sy_cell >= 0 && sy_cell < 128) {
+                uint32_t h = sky_hash2((int)sx_cell, sy_cell);
+                if ((h & 255u) < 3u) {
+                    float sx = 0.2f + 0.6f * (float)((h >> 8) & 15u) / 15.0f;
+                    if (sx_frac >= sx - 0.18f && sx_frac <= sx + 0.18f) {
+                        star_active = 1;
+                        star_y = 0.2f + 0.6f * (float)((h >> 12) & 15u) / 15.0f;
+                        uint32_t tint = (h >> 16) & 3u;
+                        if (tint == 0) {
+                            star_r = 255; star_g = 237; star_b = 194;
+                        } else if (tint == 1) {
+                            star_r = 156; star_g = 205; star_b = 255;
+                        } else {
+                            star_r = 224; star_g = 233; star_b = 255;
+                        }
+                    }
                 }
             }
         }
+        float sy_frac = v - (float)sy_cell;
+        if (star_active && sy_frac >= star_y - 0.18f && sy_frac <= star_y + 0.18f) {
+            r = star_r; g = star_g; b = star_b;
+        }
 
-        if (r > 255.0f) r = 255.0f;
-        if (g > 255.0f) g = 255.0f;
-        if (b > 255.0f) b = 255.0f;
-
-        framebuffer[idx].r = (uint8_t)r;
-        framebuffer[idx].g = (uint8_t)g;
-        framebuffer[idx].b = (uint8_t)b;
+        framebuffer[idx].r = r;
+        framebuffer[idx].g = g;
+        framebuffer[idx].b = b;
         framebuffer[idx].a = 255;
     }
 }
