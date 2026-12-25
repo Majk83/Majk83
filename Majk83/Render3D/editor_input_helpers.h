@@ -57,10 +57,11 @@ typedef struct {
     int has_portal_start;
     Vec2 portal_p0;
     int view_layer;
+    int32_t room_layer;
 } EditorContext;
 
-static void commit_sector(Map *m, Vec2 *pts, int count);
-static void editor_create_portal_between(Map *m, Vec2 p0, Vec2 p1);
+static void commit_sector(Map *m, Vec2 *pts, int count, int32_t room_layer);
+static void editor_create_portal_between(Map *m, Vec2 p0, Vec2 p1, int32_t room_layer);
 static void ensure_clockwise(Vec2 *pts, int count);
 
 static inline float input_snap_to_grid(float val, float grid) {
@@ -84,10 +85,33 @@ static inline int input_point_in_poly(const Vec2 *verts, int count, float px, fl
     return inside;
 }
 
-static inline int32_t input_find_sector_at(const Map *m, float wx, float wy) {
+static inline int input_sector_is_layer(const Map *m, int32_t sector_id, int32_t room_layer) {
+    return m && sector_id >= 0 && sector_id < m->sector_count &&
+           m->sectors[sector_id].edit_layer == room_layer;
+}
+
+static inline int32_t input_lowest_room_layer(const Map *m) {
+    if (!m || m->sector_count <= 0) return 0;
+    int32_t layer = m->sectors[0].edit_layer;
+    for (int32_t i = 1; i < m->sector_count; i++) {
+        if (m->sectors[i].edit_layer < layer) layer = m->sectors[i].edit_layer;
+    }
+    return layer;
+}
+
+static inline int32_t input_first_sector_on_layer(const Map *m, int32_t room_layer) {
+    if (!m) return -1;
+    for (int32_t i = 0; i < m->sector_count; i++) {
+        if (m->sectors[i].edit_layer == room_layer) return i;
+    }
+    return -1;
+}
+
+static inline int32_t input_find_sector_at(const Map *m, float wx, float wy, int32_t room_layer) {
     if (!m) return -1;
     for (int32_t s = m->sector_count - 1; s >= 0; s--) {
         const Sector *sec = m->sectors + s;
+        if (sec->edit_layer != room_layer) continue;
         int inside = 0;
         for (int32_t i = 0; i < sec->wall_count; i++) {
             const Wall *w = m->walls + (sec->first_wall + i);
@@ -103,30 +127,33 @@ static inline int32_t input_find_sector_at(const Map *m, float wx, float wy) {
     return -1;
 }
 
-static inline int32_t input_find_platform_at(const Map *m, float wx, float wy) {
+static inline int32_t input_find_platform_at(const Map *m, float wx, float wy, int32_t room_layer) {
     if (!m) return -1;
     for (int32_t p = m->platform_count - 1; p >= 0; p--) {
+        if (!input_sector_is_layer(m, m->platforms[p].sector_id, room_layer)) continue;
         if (input_point_in_poly(m->platforms[p].verts, m->platforms[p].vert_count, wx, wy)) return p;
     }
     return -1;
 }
 
-static inline int32_t input_find_patch_at(const Map *m, float wx, float wy, int surface_filter) {
+static inline int32_t input_find_patch_at(const Map *m, float wx, float wy, int surface_filter, int32_t room_layer) {
     if (!m) return -1;
     for (int32_t i = m->patch_count - 1; i >= 0; i--) {
         const SurfacePatch *sp = &m->patches[i];
+        if (!input_sector_is_layer(m, sp->sector_id, room_layer)) continue;
         if (surface_filter >= 0 && sp->surface != surface_filter) continue;
         if (input_point_in_poly(sp->verts, sp->vert_count, wx, wy)) return i;
     }
     return -1;
 }
 
-static inline int32_t input_find_light_near(const Map *m, float wx, float wy, float radius) {
+static inline int32_t input_find_light_near(const Map *m, float wx, float wy, float radius, int32_t room_layer) {
     if (!m) return -1;
     float r2 = radius * radius;
     for (int32_t i = m->entity_count - 1; i >= 0; i--) {
         const Entity *e = &m->entities[i];
-        if (e->type_id == ENTITY_TYPE_LIGHT_STATIC || e->type_id == ENTITY_TYPE_LIGHT_FLICKER) {
+        if ((e->type_id == ENTITY_TYPE_LIGHT_STATIC || e->type_id == ENTITY_TYPE_LIGHT_FLICKER) &&
+            input_sector_is_layer(m, e->sector_id, room_layer)) {
             float dx = e->x - wx, dy = e->y - wy;
             if (dx * dx + dy * dy <= r2) return i;
         }
@@ -134,12 +161,12 @@ static inline int32_t input_find_light_near(const Map *m, float wx, float wy, fl
     return -1;
 }
 
-static inline int32_t input_find_decal_near(const Map *m, float wx, float wy, float radius) {
+static inline int32_t input_find_decal_near(const Map *m, float wx, float wy, float radius, int32_t room_layer) {
     if (!m) return -1;
     float r2 = radius * radius;
     for (int32_t i = m->entity_count - 1; i >= 0; i--) {
         const Entity *e = &m->entities[i];
-        if (e->type_id == ENTITY_TYPE_DECAL) {
+        if (e->type_id == ENTITY_TYPE_DECAL && input_sector_is_layer(m, e->sector_id, room_layer)) {
             float dx = e->x - wx, dy = e->y - wy;
             if (dx * dx + dy * dy <= r2) return i;
         }
@@ -158,7 +185,7 @@ static inline void input_commit_platform(EditorContext *ed) {
     cx /= (float)ed->draft_count;
     cy /= (float)ed->draft_count;
 
-    int32_t sec_id = input_find_sector_at(&ed->map, cx, cy);
+    int32_t sec_id = input_find_sector_at(&ed->map, cx, cy, ed->room_layer);
     if (sec_id < 0) return;
 
     Platform *tmp = (Platform *)realloc(ed->map.platforms, (size_t)(ed->map.platform_count + 1) * sizeof(Platform));
@@ -195,7 +222,7 @@ static inline void input_commit_patch(EditorContext *ed) {
     cx /= (float)ed->draft_count;
     cy /= (float)ed->draft_count;
 
-    int32_t sec_id = input_find_sector_at(&ed->map, cx, cy);
+    int32_t sec_id = input_find_sector_at(&ed->map, cx, cy, ed->room_layer);
     if (sec_id < 0) return;
 
     SurfacePatch *tmp = (SurfacePatch *)realloc(ed->map.patches, (size_t)(ed->map.patch_count + 1) * sizeof(SurfacePatch));
@@ -302,7 +329,7 @@ static inline void input_delete_sector(EditorContext *ed, int32_t del_s) {
 
 static inline void input_place_or_rotate_player_start(EditorContext *ed, float wx, float wy) {
     if (!ed) return;
-    int32_t sec_id = input_find_sector_at(&ed->map, wx, wy);
+    int32_t sec_id = input_find_sector_at(&ed->map, wx, wy, ed->room_layer);
     if (sec_id < 0) return;
 
     float floor_z = player_eval_floor_z(&ed->map, sec_id, wx, wy);
@@ -332,7 +359,7 @@ static inline void input_place_or_rotate_player_start(EditorContext *ed, float w
 
 static inline void input_toggle_or_place_light(EditorContext *ed, float wx, float wy) {
     if (!ed) return;
-    int32_t existing = input_find_light_near(&ed->map, wx, wy, 0.55f);
+    int32_t existing = input_find_light_near(&ed->map, wx, wy, 0.55f, ed->room_layer);
     if (existing >= 0) {
         Entity *e = &ed->map.entities[existing];
         if (e->type_id == ENTITY_TYPE_LIGHT_STATIC) {
@@ -345,7 +372,7 @@ static inline void input_toggle_or_place_light(EditorContext *ed, float wx, floa
         return;
     }
 
-    int32_t sec_id = input_find_sector_at(&ed->map, wx, wy);
+    int32_t sec_id = input_find_sector_at(&ed->map, wx, wy, ed->room_layer);
     if (sec_id < 0) return;
 
     Entity *tmp = (Entity *)realloc(ed->map.entities, (size_t)(ed->map.entity_count + 1) * sizeof(Entity));
@@ -365,13 +392,13 @@ static inline void input_toggle_or_place_light(EditorContext *ed, float wx, floa
 
 static inline void input_place_or_cycle_decal(EditorContext *ed, float wx, float wy) {
     if (!ed) return;
-    int32_t existing = input_find_decal_near(&ed->map, wx, wy, 0.5f);
+    int32_t existing = input_find_decal_near(&ed->map, wx, wy, 0.5f, ed->room_layer);
     if (existing >= 0) {
         ed->map.entities[existing].tag = (uint16_t)((ed->map.entities[existing].tag + 1) % 32);
         return;
     }
 
-    int32_t sec_id = input_find_sector_at(&ed->map, wx, wy);
+    int32_t sec_id = input_find_sector_at(&ed->map, wx, wy, ed->room_layer);
     if (sec_id < 0) return;
 
     float base_z = player_eval_floor_z(&ed->map, sec_id, wx, wy);

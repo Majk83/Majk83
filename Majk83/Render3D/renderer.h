@@ -41,6 +41,7 @@ typedef struct {
     int has_portal_start;
     Vec2 portal_p0;
     int view_layer;
+    int32_t room_layer;
 } EditorState;
 
 static inline void er_world_to_screen(const EditorState *ed, float wx, float wy, int *sx, int *sy) {
@@ -115,51 +116,54 @@ static void render_editor(const EditorState *ed) {
         int show_plats   = (ed->view_layer == VIEW_LAYER_ALL || ed->view_layer == VIEW_LAYER_PLATFORMS);
 
         // 1. Sectors & Slope Direction Arrows
-        if (show_sectors) {
-            for (int32_t s = 0; s < m->sector_count; s++) {
-                const Sector *sec = &m->sectors[s];
-                int is_sel = (s == ed->selected_sector);
+        for (int32_t s = 0; s < m->sector_count; s++) {
+            const Sector *sec = &m->sectors[s];
+            if (sec->edit_layer > ed->room_layer) continue;
+            int is_lower = sec->edit_layer < ed->room_layer;
+            if (!show_sectors && !is_lower) continue;
+            int is_sel = !is_lower && (s == ed->selected_sector);
 
-                float cx_w = 0.0f, cy_w = 0.0f;
-                for (int32_t i = 0; i < sec->wall_count; i++) {
-                    const Wall *w = &m->walls[sec->first_wall + i];
-                    Vec2 a = m->vertices[w->v0];
-                    Vec2 b = m->vertices[w->v1];
-                    cx_w += a.x;
-                    cy_w += a.y;
+            float cx_w = 0.0f, cy_w = 0.0f;
+            for (int32_t i = 0; i < sec->wall_count; i++) {
+                const Wall *w = &m->walls[sec->first_wall + i];
+                Vec2 a = m->vertices[w->v0];
+                Vec2 b = m->vertices[w->v1];
+                cx_w += a.x;
+                cy_w += a.y;
 
-                    int x0, y0, x1, y1;
-                    er_world_to_screen(ed, a.x, a.y, &x0, &y0);
-                    er_world_to_screen(ed, b.x, b.y, &x1, &y1);
+                int x0, y0, x1, y1;
+                er_world_to_screen(ed, a.x, a.y, &x0, &y0);
+                er_world_to_screen(ed, b.x, b.y, &x1, &y1);
 
-                    if (w->next_sector >= 0) {
-                        draw_line(x0, y0, x1, y1, 70, 210, 255);
-                    } else if (is_sel) {
-                        draw_line(x0, y0, x1, y1, 110, 255, 140);
-                    } else {
-                        draw_line(x0, y0, x1, y1, 210, 215, 225);
-                    }
-                    draw_rectangle(x0 - 2, y0 - 2, 5, 5, 240, 240, 250);
+                if (is_lower) {
+                    draw_line(x0, y0, x1, y1, 62, 66, 76);
+                } else if (w->next_sector >= 0) {
+                    draw_line(x0, y0, x1, y1, 70, 210, 255);
+                } else if (is_sel) {
+                    draw_line(x0, y0, x1, y1, 110, 255, 140);
+                } else {
+                    draw_line(x0, y0, x1, y1, 210, 215, 225);
                 }
+                if (!is_lower) draw_rectangle(x0 - 2, y0 - 2, 5, 5, 240, 240, 250);
+            }
 
-                if (sec->wall_count > 0) {
-                    cx_w /= (float)sec->wall_count;
-                    cy_w /= (float)sec->wall_count;
-                    int sx0, sy0, sx1, sy1;
-                    er_world_to_screen(ed, cx_w, cy_w, &sx0, &sy0);
+            if (!is_lower && sec->wall_count > 0) {
+                cx_w /= (float)sec->wall_count;
+                cy_w /= (float)sec->wall_count;
+                int sx0, sy0, sx1, sy1;
+                er_world_to_screen(ed, cx_w, cy_w, &sx0, &sy0);
 
-                    if (show_floor && fabsf(sec->floor_slope) > 0.001f) {
-                        float a = sec->floor_slope_angle;
-                        er_world_to_screen(ed, cx_w + cosf(a) * 0.85f, cy_w + sinf(a) * 0.85f, &sx1, &sy1);
-                        draw_line(sx0, sy0, sx1, sy1, 80, 240, 190);
-                        draw_rectangle(sx1 - 2, sy1 - 2, 5, 5, 80, 240, 190);
-                    }
-                    if (show_ceil && fabsf(sec->ceiling_slope) > 0.001f) {
-                        float a = sec->ceiling_slope_angle;
-                        er_world_to_screen(ed, cx_w + cosf(a) * 0.85f, cy_w + sinf(a) * 0.85f, &sx1, &sy1);
-                        draw_line(sx0, sy0, sx1, sy1, 210, 120, 255);
-                        draw_rectangle(sx1 - 2, sy1 - 2, 5, 5, 210, 120, 255);
-                    }
+                if (show_floor && fabsf(sec->floor_slope) > 0.001f) {
+                    float a = sec->floor_slope_angle;
+                    er_world_to_screen(ed, cx_w + cosf(a) * 0.85f, cy_w + sinf(a) * 0.85f, &sx1, &sy1);
+                    draw_line(sx0, sy0, sx1, sy1, 80, 240, 190);
+                    draw_rectangle(sx1 - 2, sy1 - 2, 5, 5, 80, 240, 190);
+                }
+                if (show_ceil && fabsf(sec->ceiling_slope) > 0.001f) {
+                    float a = sec->ceiling_slope_angle;
+                    er_world_to_screen(ed, cx_w + cosf(a) * 0.85f, cy_w + sinf(a) * 0.85f, &sx1, &sy1);
+                    draw_line(sx0, sy0, sx1, sy1, 210, 120, 255);
+                    draw_rectangle(sx1 - 2, sy1 - 2, 5, 5, 210, 120, 255);
                 }
             }
         }
@@ -167,13 +171,16 @@ static void render_editor(const EditorState *ed) {
         // 2. Floor & Ceiling Surface Patches
         for (int32_t i = 0; i < m->patch_count; i++) {
             const SurfacePatch *sp = &m->patches[i];
+            if (sp->sector_id < 0 || sp->sector_id >= m->sector_count) continue;
+            int is_lower = m->sectors[sp->sector_id].edit_layer < ed->room_layer;
+            if (m->sectors[sp->sector_id].edit_layer > ed->room_layer) continue;
             if (sp->surface == PATCH_SURFACE_FLOOR && !show_floor) continue;
             if (sp->surface == PATCH_SURFACE_CEILING && !show_ceil) continue;
 
-            int is_sel = (i == ed->selected_patch);
-            uint8_t r = is_sel ? 255 : (sp->surface == PATCH_SURFACE_FLOOR ? 60  : 195);
-            uint8_t g = is_sel ? 255 : (sp->surface == PATCH_SURFACE_FLOOR ? 230 : 105);
-            uint8_t b = is_sel ? 110 : (sp->surface == PATCH_SURFACE_FLOOR ? 185 : 255);
+            int is_sel = !is_lower && (i == ed->selected_patch);
+            uint8_t r = is_lower ? 62 : (is_sel ? 255 : (sp->surface == PATCH_SURFACE_FLOOR ? 60  : 195));
+            uint8_t g = is_lower ? 66 : (is_sel ? 255 : (sp->surface == PATCH_SURFACE_FLOOR ? 230 : 105));
+            uint8_t b = is_lower ? 76 : (is_sel ? 110 : (sp->surface == PATCH_SURFACE_FLOOR ? 185 : 255));
 
             for (int v = 0; v < sp->vert_count; v++) {
                 Vec2 a = sp->verts[v];
@@ -182,7 +189,7 @@ static void render_editor(const EditorState *ed) {
                 er_world_to_screen(ed, a.x, a.y, &x0, &y0);
                 er_world_to_screen(ed, bv.x, bv.y, &x1, &y1);
                 draw_line(x0, y0, x1, y1, r, g, b);
-                draw_rectangle(x0 - 2, y0 - 2, 5, 5, r, g, b);
+                if (!is_lower) draw_rectangle(x0 - 2, y0 - 2, 5, 5, r, g, b);
             }
         }
 
@@ -190,10 +197,13 @@ static void render_editor(const EditorState *ed) {
         if (show_plats) {
             for (int32_t p = 0; p < m->platform_count; p++) {
                 const Platform *pl = &m->platforms[p];
-                int is_sel = (p == ed->selected_platform);
-                uint8_t r = is_sel ? 255 : 235;
-                uint8_t g = is_sel ? 235 : 150;
-                uint8_t b = is_sel ? 80  : 45;
+                if (pl->sector_id < 0 || pl->sector_id >= m->sector_count) continue;
+                int is_lower = m->sectors[pl->sector_id].edit_layer < ed->room_layer;
+                if (m->sectors[pl->sector_id].edit_layer > ed->room_layer) continue;
+                int is_sel = !is_lower && (p == ed->selected_platform);
+                uint8_t r = is_lower ? 62 : (is_sel ? 255 : 235);
+                uint8_t g = is_lower ? 66 : (is_sel ? 235 : 150);
+                uint8_t b = is_lower ? 76 : (is_sel ? 80 : 45);
 
                 for (int i = 0; i < pl->vert_count; i++) {
                     Vec2 a = pl->verts[i];
@@ -202,7 +212,7 @@ static void render_editor(const EditorState *ed) {
                     er_world_to_screen(ed, a.x, a.y, &x0, &y0);
                     er_world_to_screen(ed, b_v.x, b_v.y, &x1, &y1);
                     draw_line(x0, y0, x1, y1, r, g, b);
-                    draw_rectangle(x0 - 2, y0 - 2, 5, 5, r, g, b);
+                    if (!is_lower) draw_rectangle(x0 - 2, y0 - 2, 5, 5, r, g, b);
                 }
             }
         }
@@ -210,6 +220,8 @@ static void render_editor(const EditorState *ed) {
         // 4. Entities (Player Start, Lights synced with g_light_presets, Decal Sprites)
         for (int32_t i = 0; i < m->entity_count; i++) {
             const Entity *e = &m->entities[i];
+            if (e->sector_id < 0 || e->sector_id >= m->sector_count ||
+                m->sectors[e->sector_id].edit_layer != ed->room_layer) continue;
             int ex, ey;
             er_world_to_screen(ed, e->x, e->y, &ex, &ey);
 

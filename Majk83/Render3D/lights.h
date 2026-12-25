@@ -8,10 +8,12 @@
 #define ENTITY_TYPE_LIGHT_STATIC  2
 #define ENTITY_TYPE_LIGHT_FLICKER 3
 
-#define MAX_ACTIVE_LIGHTS       64
-#define MAX_LIGHT_OCCLUDERS     32
-#define MAX_LIGHTS_PER_SECTOR   16
-#define MAX_CACHED_SECTORS      1024
+#define MAX_ACTIVE_LIGHTS       255
+#define MAX_LIGHT_OCCLUDERS     256
+#define MAX_LIGHTS_PER_SECTOR   255
+#define MAX_CACHED_SECTORS      16384
+#define MAX_LIGHT_PORTAL_PATHS  64
+#define MAX_LIGHT_PORTAL_DEPTH  8
 #define DEFAULT_LIGHT_RADIUS    4.5f
 #define DEFAULT_LIGHT_INTENSITY 1.35f
 #define MAX_LIGHT_CULL_DIST     36.0f
@@ -42,6 +44,12 @@ typedef struct {
 } LightSeg;
 
 typedef struct {
+    int32_t target_sector;
+    int32_t depth;
+    LightSeg segments[MAX_LIGHT_PORTAL_DEPTH];
+} LightPortalPath;
+
+typedef struct {
     float x;
     float y;
     float z;
@@ -56,13 +64,13 @@ typedef struct {
     LightSeg occluders[MAX_LIGHT_OCCLUDERS];
     int occluder_count;
 
-    LightSeg portals[MAX_LIGHTS_PER_SECTOR];
-    int32_t portal_targets[MAX_LIGHTS_PER_SECTOR];
-    int portal_count;
+    LightPortalPath paths[MAX_LIGHT_PORTAL_PATHS];
+    int path_count;
 } ActiveLight;
 
 typedef struct {
-    uint8_t indices[MAX_LIGHTS_PER_SECTOR];
+    uint8_t light_indices[MAX_LIGHTS_PER_SECTOR];
+    uint8_t path_indices[MAX_LIGHTS_PER_SECTOR];
     uint8_t count;
 } SectorLightBucket;
 
@@ -71,6 +79,10 @@ typedef struct {
     int count;
     SectorLightBucket buckets[MAX_CACHED_SECTORS];
     int cached_sectors;
+    int dropped_lights;
+    int dropped_paths;
+    int dropped_occluders;
+    int dropped_sector_assignments;
 } LightScene;
 
 static LightScene g_lights;
@@ -154,14 +166,18 @@ static inline int lights_ray_hits_seg(
     return (u >= -0.001f && u <= 1.001f);
 }
 
-static inline void lights_bucket_add(int32_t sec_id, uint8_t light_idx) {
+static inline void lights_bucket_add(int32_t sec_id, uint8_t light_idx, uint8_t path_idx) {
     if (sec_id < 0 || sec_id >= g_lights.cached_sectors) return;
     SectorLightBucket *b = &g_lights.buckets[sec_id];
     for (int i = 0; i < b->count; i++) {
-        if (b->indices[i] == light_idx) return;
+        if (b->light_indices[i] == light_idx) return;
     }
     if (b->count < MAX_LIGHTS_PER_SECTOR) {
-        b->indices[b->count++] = light_idx;
+        b->light_indices[b->count] = light_idx;
+        b->path_indices[b->count] = path_idx;
+        b->count++;
+    } else {
+        g_lights.dropped_sector_assignments++;
     }
 }
 
@@ -169,7 +185,6 @@ static inline void lights_collect_sector_occluders(const Map *map, ActiveLight *
     if (!map || sec_id < 0 || sec_id >= map->sector_count) return;
     const Sector *sec = &map->sectors[sec_id];
     for (int32_t i = 0; i < sec->wall_count; i++) {
-        if (al->occluder_count >= MAX_LIGHT_OCCLUDERS) break;
         const Wall *w = &map->walls[sec->first_wall + i];
         if (w->next_sector >= 0) continue;
         Vec2 a = map->vertices[w->v0];
@@ -177,7 +192,11 @@ static inline void lights_collect_sector_occluders(const Map *map, ActiveLight *
         float sx = b.x - a.x;
         float sy = b.y - a.y;
         if (lights_point_seg_dist_sq(al->x, al->y, a.x, a.y, sx, sy) < al->radius_sq) {
-            al->occluders[al->occluder_count++] = (LightSeg){ a.x, a.y, sx, sy };
+            if (al->occluder_count < MAX_LIGHT_OCCLUDERS) {
+                al->occluders[al->occluder_count++] = (LightSeg){ a.x, a.y, sx, sy };
+            } else {
+                g_lights.dropped_occluders++;
+            }
         }
     }
 }
@@ -185,6 +204,10 @@ static inline void lights_collect_sector_occluders(const Map *map, ActiveLight *
 static inline void lights_prepare(const Map *map, float anim_time, float cam_x, float cam_y) {
     g_lights.count = 0;
     g_lights.cached_sectors = 0;
+    g_lights.dropped_lights = 0;
+    g_lights.dropped_paths = 0;
+    g_lights.dropped_occluders = 0;
+    g_lights.dropped_sector_assignments = 0;
     if (!map || !map->entities) return;
 
     int32_t cache_n = (map->sector_count < MAX_CACHED_SECTORS) ? map->sector_count : MAX_CACHED_SECTORS;
@@ -194,8 +217,6 @@ static inline void lights_prepare(const Map *map, float anim_time, float cam_x, 
     g_lights.cached_sectors = cache_n;
 
     for (int32_t i = 0; i < map->entity_count; i++) {
-        if (g_lights.count >= MAX_ACTIVE_LIGHTS) break;
-
         const Entity *e = &map->entities[i];
         if (e->type_id != ENTITY_TYPE_LIGHT_STATIC && e->type_id != ENTITY_TYPE_LIGHT_FLICKER) {
             continue;
@@ -206,6 +227,10 @@ static inline void lights_prepare(const Map *map, float anim_time, float cam_x, 
         float cdy = e->y - cam_y;
         float max_d = MAX_LIGHT_CULL_DIST + radius;
         if ((cdx * cdx + cdy * cdy) > (max_d * max_d)) continue;
+        if (g_lights.count >= MAX_ACTIVE_LIGHTS) {
+            g_lights.dropped_lights++;
+            continue;
+        }
 
         float intensity = (e->tag > 0) ? ((float)e->tag / 100.0f) : DEFAULT_LIGHT_INTENSITY;
         uint16_t style = e->flags % LIGHT_STYLE_COUNT;
@@ -249,29 +274,49 @@ static inline void lights_prepare(const Map *map, float anim_time, float cam_x, 
         al->b = lb * intensity;
         al->sector_id = sec_id;
         al->occluder_count = 0;
-        al->portal_count = 0;
+        al->path_count = 0;
 
         if (sec_id >= 0 && sec_id < map->sector_count) {
-            lights_bucket_add(sec_id, l_idx);
+            lights_bucket_add(sec_id, l_idx, 0);
             lights_collect_sector_occluders(map, al, sec_id);
 
-            const Sector *lsec = &map->sectors[sec_id];
-            for (int32_t w_i = 0; w_i < lsec->wall_count; w_i++) {
-                const Wall *w = &map->walls[lsec->first_wall + w_i];
-                int32_t ns = w->next_sector;
-                if (ns < 0 || ns >= map->sector_count || ns == sec_id) continue;
+            al->paths[0].target_sector = sec_id;
+            al->paths[0].depth = 0;
+            al->path_count = 1;
 
-                Vec2 a = map->vertices[w->v0];
-                Vec2 b = map->vertices[w->v1];
-                float sx = b.x - a.x;
-                float sy = b.y - a.y;
-                if (lights_point_seg_dist_sq(al->x, al->y, a.x, a.y, sx, sy) < al->radius_sq) {
-                    if (al->portal_count < MAX_LIGHTS_PER_SECTOR) {
-                        al->portals[al->portal_count] = (LightSeg){ a.x, a.y, sx, sy };
-                        al->portal_targets[al->portal_count] = ns;
-                        al->portal_count++;
+            for (int path_idx = 0; path_idx < al->path_count; path_idx++) {
+                const LightPortalPath *path = &al->paths[path_idx];
+                if (path->depth >= MAX_LIGHT_PORTAL_DEPTH) continue;
+                const Sector *cur_sec = &map->sectors[path->target_sector];
+                for (int32_t w_i = 0; w_i < cur_sec->wall_count; w_i++) {
+                    const Wall *w = &map->walls[cur_sec->first_wall + w_i];
+                    int32_t ns = w->next_sector;
+                    if (ns < 0 || ns >= map->sector_count || ns == path->target_sector) continue;
+
+                    int seen = 0;
+                    for (int p = 0; p < al->path_count; p++) {
+                        if (al->paths[p].target_sector == ns) { seen = 1; break; }
                     }
-                    lights_bucket_add(ns, l_idx);
+                    if (seen) continue;
+
+                    Vec2 a = map->vertices[w->v0];
+                    Vec2 b = map->vertices[w->v1];
+                    float sx = b.x - a.x;
+                    float sy = b.y - a.y;
+                    if (lights_point_seg_dist_sq(al->x, al->y, a.x, a.y, sx, sy) >= al->radius_sq) continue;
+
+                    if (al->path_count >= MAX_LIGHT_PORTAL_PATHS) {
+                        g_lights.dropped_paths++;
+                        continue;
+                    }
+
+                    uint8_t next_path_idx = (uint8_t)al->path_count;
+                    LightPortalPath *next_path = &al->paths[al->path_count++];
+                    *next_path = *path;
+                    next_path->target_sector = ns;
+                    next_path->segments[path->depth] = (LightSeg){a.x, a.y, sx, sy};
+                    next_path->depth = path->depth + 1;
+                    lights_bucket_add(ns, l_idx, next_path_idx);
                     lights_collect_sector_occluders(map, al, ns);
                 }
             }
@@ -280,23 +325,15 @@ static inline void lights_prepare(const Map *map, float anim_time, float cam_x, 
 }
 
 static inline int lights_check_los_fast(
-    const ActiveLight *l, int32_t target_sec, float rx, float ry, float *out_blend
+    const ActiveLight *l, const LightPortalPath *path, float rx, float ry, float *out_blend
 ) {
     *out_blend = 1.0f;
-    if (l->sector_id >= 0 && target_sec >= 0 && l->sector_id != target_sec) {
-        int crossed = 0;
-        for (int p = 0; p < l->portal_count; p++) {
-            if (l->portal_targets[p] == target_sec) {
-                const LightSeg *ps = &l->portals[p];
-                if (lights_ray_hits_seg(l->x, l->y, rx, ry, ps->ax, ps->ay, ps->sx, ps->sy)) {
-                    crossed = 1;
-                    *out_blend = LIGHT_PORTAL_BLEND;
-                    break;
-                }
-            }
-        }
-        if (!crossed) return 0;
+    for (int p = 0; p < path->depth; p++) {
+        const LightSeg *portal = &path->segments[p];
+        if (!lights_ray_hits_seg(l->x, l->y, rx, ry,
+                                 portal->ax, portal->ay, portal->sx, portal->sy)) return 0;
     }
+    if (path->depth > 0) *out_blend = powf(LIGHT_PORTAL_BLEND, (float)path->depth);
 
     for (int i = 0; i < l->occluder_count; i++) {
         const LightSeg *os = &l->occluders[i];
@@ -317,14 +354,15 @@ static inline void lights_eval_point(
     if (target_sec >= 0 && target_sec < g_lights.cached_sectors) {
         const SectorLightBucket *bucket = &g_lights.buckets[target_sec];
         for (int b = 0; b < bucket->count; b++) {
-            const ActiveLight *l = &g_lights.items[bucket->indices[b]];
+            const ActiveLight *l = &g_lights.items[bucket->light_indices[b]];
             float rx = wx - l->x;
             float ry = wy - l->y;
             float dist_sq = rx * rx + ry * ry;
 
             if (dist_sq < l->radius_sq) {
                 float blend = 1.0f;
-                if (!lights_check_los_fast(l, target_sec, rx, ry, &blend)) continue;
+                const LightPortalPath *path = &l->paths[bucket->path_indices[b]];
+                if (!lights_check_los_fast(l, path, rx, ry, &blend)) continue;
                 float falloff = 1.0f - (sqrtf(dist_sq) * l->inv_radius);
                 float atten = falloff * falloff * blend;
                 sr += l->r * atten;

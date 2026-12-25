@@ -126,6 +126,7 @@ static inline void gp_apply_paint(Map *map, const TextureAtlas *atlas, int tex_d
 static inline void gp_update_window_title(HWND hwnd, const Map *map) {
     char buf[256];
     char scale_buf[32] = "";
+    char limits_buf[80] = "";
     const char *hit_name = "None";
     const char *scale_str = "";
     int32_t tex_id = -1;
@@ -200,9 +201,12 @@ static inline void gp_update_window_title(HWND hwnd, const Map *map) {
             tex_id = pl->bottom_tex;
         }
     }
+    int dropped = g_lights.dropped_lights + g_lights.dropped_paths +
+                  g_lights.dropped_occluders + g_lights.dropped_sector_assignments;
+    if (dropped > 0) snprintf(limits_buf, sizeof(limits_buf), " | Lighting limits: %d", dropped);
     snprintf(buf, sizeof(buf),
-    "3D Mode [TAB: 2D] | Aim: %s%s (Tex %d, Light %u) | Wheel/T/Y: Paint | F: 4x/1x | [/]: Size | Q/E: Decal Z | -/+: Light | Ctrl+S: Save",
-    hit_name, scale_str, tex_id, light);
+    "3D [TAB: 2D] | Aim: %s%s (Tex %d, Light %u) | Paint: Wheel/T/Y | F: Fit | [/]: Size | Q/E: Decal Z | -/+: Light | Ctrl+S%s",
+    hit_name, scale_str, tex_id, light, limits_buf);
     SetWindowTextA(hwnd, buf);
     }
 #endif // GAME_PAINT_H

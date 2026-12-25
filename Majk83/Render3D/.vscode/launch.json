@@ -5,10 +5,10 @@
             "name": "C/C++: clang.exe build and debug active file",
             "type": "cppdbg",
             "request": "launch",
-            "program": "${fileDirname}\\${fileBasenameNoExtension}.exe",
+            "program": "${workspaceFolder}\\editor-build.exe",
             "args": [],
             "stopAtEntry": false,
-            "cwd": "D:/Program Files/LLVM/bin",
+            "cwd": "${workspaceFolder}",
             "environment": [],
             "externalConsole": false,
             "MIMode": "lldb",
@@ -25,7 +25,7 @@
                     "ignoreFailures": true
                 }
             ],
-            "preLaunchTask": "C/C++: clang.exe build active file"
+            "preLaunchTask": "Build Render3D"
         }
     ],
     "version": "2.0.0"

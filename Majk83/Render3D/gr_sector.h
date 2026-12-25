@@ -42,8 +42,13 @@ static inline void gr_render_sector(
     float ceil_scroll_x  = sec->ceiling_scroll_x * anim_time;
     float ceil_scroll_y  = sec->ceiling_scroll_y * anim_time;
 
-    int32_t count = (sec->wall_count > MAX_SECTOR_WALLS) ? MAX_SECTOR_WALLS : sec->wall_count;
-    SortItem sorted[MAX_SECTOR_WALLS];
+    int32_t count = sec->wall_count;
+    SortItem local_sorted[MAX_SECTOR_WALLS];
+    SortItem *sorted = local_sorted;
+    if (count > MAX_SECTOR_WALLS) {
+        sorted = (SortItem *)malloc((size_t)count * sizeof(SortItem));
+        if (!sorted) return;
+    }
 
     for (int32_t i = 0; i < count; i++) {
         int32_t w_idx = sec->first_wall + i;
@@ -361,6 +366,7 @@ static inline void gr_render_sector(
             gr_render_platform(map, &map->platforms[p], p, player, atlas, sec_light, win_x0, win_x1, sec_top, sec_bot);
         }
     }
+    if (sorted != local_sorted) free(sorted);
 }
 
 #endif // GR_SECTOR_H

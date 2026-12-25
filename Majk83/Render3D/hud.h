@@ -23,12 +23,14 @@ static void hud_draw_background(void) {
     }
 }
 
-static inline int32_t hud_find_entity_near(const Map *m, float wx, float wy, float rad, int is_light) {
+static inline int32_t hud_find_entity_near(const Map *m, float wx, float wy, float rad, int is_light, int32_t room_layer) {
     if (!m) return -1;
     int32_t best = -1;
     float best_d2 = rad * rad;
     for (int32_t i = m->entity_count - 1; i >= 0; i--) {
         const Entity *e = &m->entities[i];
+        if (e->sector_id < 0 || e->sector_id >= m->sector_count ||
+            m->sectors[e->sector_id].edit_layer != room_layer) continue;
         int match = is_light
                   ? (e->type_id == ENTITY_TYPE_LIGHT_STATIC || e->type_id == ENTITY_TYPE_LIGHT_FLICKER)
                   : (e->type_id == ENTITY_TYPE_DECAL);
@@ -82,15 +84,15 @@ static void hud_draw_text(HDC hdc, int win_w, int win_h, const EditorState *ed) 
 
     char line1[256];
     snprintf(line1, sizeof(line1),
-             "Layer [L/1-4]: %s  |  Mode: %s  |  Cursor: (%.1f, %.1f)  |  Secs:%d Plats:%d Patches:%d",
-             layer_str, mode_str, ed->hover_wx, ed->hover_wy,
-             m->sector_count, m->platform_count, m->patch_count);
+             "Room %d (Z %.1f) [Ctrl+[/]] | View: %s | %s | Cursor: (%.1f, %.1f)",
+             ed->room_layer, (float)ed->room_layer * ROOM_LAYER_HEIGHT, layer_str, mode_str,
+             ed->hover_wx, ed->hover_wy);
     SetTextColor(hdc, mode_col);
     TextOutA(hdc, 12, 8, line1, (int)strlen(line1));
 
     char line2[256];
-    int32_t hov_decal = hud_find_entity_near(m, ed->hover_wx, ed->hover_wy, 0.75f, 0);
-    int32_t hov_light = (0 > hov_decal) ? hud_find_entity_near(m, ed->hover_wx, ed->hover_wy, 0.75f, 1) : -1;
+    int32_t hov_decal = hud_find_entity_near(m, ed->hover_wx, ed->hover_wy, 0.75f, 0, ed->room_layer);
+    int32_t hov_light = (0 > hov_decal) ? hud_find_entity_near(m, ed->hover_wx, ed->hover_wy, 0.75f, 1, ed->room_layer) : -1;
 
     if (hov_decal >= 0) {
         const Entity *d = &m->entities[hov_decal];
@@ -143,7 +145,7 @@ static void hud_draw_text(HDC hdc, int win_w, int win_h, const EditorState *ed) 
     SetTextColor(hdc, RGB(165, 180, 205));
     TextOutA(hdc, 12, 50, line3, (int)strlen(line3));
 
-    const char *line4 = "Edit: Q/A FlrZ | W/S CeilZ | R/T Slope | G SlopeDir (Shift=Ceil) | [/] Size | H Sky | TAB 3D | Ctrl+S Save";
+    const char *line4 = "Room: Ctrl+[ / Ctrl+] | View: L/1-4 | Edit: Q/A FlrZ, W/S CeilZ, R/T Slope | TAB 3D | Ctrl+S Save";
     SetTextColor(hdc, RGB(145, 160, 185));
     TextOutA(hdc, 12, 70, line4, (int)strlen(line4));
 

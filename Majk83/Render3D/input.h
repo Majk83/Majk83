@@ -24,41 +24,41 @@ static void input_on_lbuttondown(HWND hwnd, EditorContext *ed, int sx, int sy) {
     // Layer-aware Shift+Click selection
     if (shift_down && ed->draft_count == 0 && !ed->portal_draw_mode && !ed->platform_draw_mode && !ed->patch_draw_mode) {
         if (ed->view_layer == VIEW_LAYER_PLATFORMS) {
-            int32_t hit_plat = input_find_platform_at(&ed->map, raw_wx, raw_wy);
+            int32_t hit_plat = input_find_platform_at(&ed->map, raw_wx, raw_wy, ed->room_layer);
             if (hit_plat >= 0) {
                 ed->selected_platform = hit_plat;
                 ed->selected_sector = -1;
                 ed->selected_patch = -1;
             }
         } else if (ed->view_layer == VIEW_LAYER_FLOOR) {
-            int32_t hit_patch = input_find_patch_at(&ed->map, raw_wx, raw_wy, PATCH_SURFACE_FLOOR);
+            int32_t hit_patch = input_find_patch_at(&ed->map, raw_wx, raw_wy, PATCH_SURFACE_FLOOR, ed->room_layer);
             if (hit_patch >= 0) {
                 ed->selected_patch = hit_patch;
                 ed->selected_sector = -1;
                 ed->selected_platform = -1;
             } else {
-                int32_t hit_sec = input_find_sector_at(&ed->map, raw_wx, raw_wy);
+                int32_t hit_sec = input_find_sector_at(&ed->map, raw_wx, raw_wy, ed->room_layer);
                 if (hit_sec >= 0) { ed->selected_sector = hit_sec; ed->selected_patch = -1; ed->selected_platform = -1; }
             }
         } else if (ed->view_layer == VIEW_LAYER_CEILING) {
-            int32_t hit_patch = input_find_patch_at(&ed->map, raw_wx, raw_wy, PATCH_SURFACE_CEILING);
+            int32_t hit_patch = input_find_patch_at(&ed->map, raw_wx, raw_wy, PATCH_SURFACE_CEILING, ed->room_layer);
             if (hit_patch >= 0) {
                 ed->selected_patch = hit_patch;
                 ed->selected_sector = -1;
                 ed->selected_platform = -1;
             } else {
-                int32_t hit_sec = input_find_sector_at(&ed->map, raw_wx, raw_wy);
+                int32_t hit_sec = input_find_sector_at(&ed->map, raw_wx, raw_wy, ed->room_layer);
                 if (hit_sec >= 0) { ed->selected_sector = hit_sec; ed->selected_patch = -1; ed->selected_platform = -1; }
             }
         } else {
-            int32_t hit_plat = input_find_platform_at(&ed->map, raw_wx, raw_wy);
-            int32_t hit_patch = (hit_plat < 0) ? input_find_patch_at(&ed->map, raw_wx, raw_wy, -1) : -1;
+            int32_t hit_plat = input_find_platform_at(&ed->map, raw_wx, raw_wy, ed->room_layer);
+            int32_t hit_patch = (hit_plat < 0) ? input_find_patch_at(&ed->map, raw_wx, raw_wy, -1, ed->room_layer) : -1;
             if (hit_plat >= 0) {
                 ed->selected_platform = hit_plat; ed->selected_sector = -1; ed->selected_patch = -1;
             } else if (hit_patch >= 0) {
                 ed->selected_patch = hit_patch; ed->selected_sector = -1; ed->selected_platform = -1;
             } else {
-                int32_t hit_sec = input_find_sector_at(&ed->map, raw_wx, raw_wy);
+                int32_t hit_sec = input_find_sector_at(&ed->map, raw_wx, raw_wy, ed->room_layer);
                 if (hit_sec >= 0) { ed->selected_sector = hit_sec; ed->selected_platform = -1; ed->selected_patch = -1; }
             }
         }
@@ -71,7 +71,7 @@ static void input_on_lbuttondown(HWND hwnd, EditorContext *ed, int sx, int sy) {
             ed->portal_p0 = (Vec2){wx, wy};
             ed->has_portal_start = 1;
         } else {
-            editor_create_portal_between(&ed->map, ed->portal_p0, (Vec2){wx, wy});
+            editor_create_portal_between(&ed->map, ed->portal_p0, (Vec2){wx, wy}, ed->room_layer);
             ed->has_portal_start = 0;
         }
         InvalidateRect(hwnd, NULL, FALSE);
@@ -89,7 +89,7 @@ static void input_on_lbuttondown(HWND hwnd, EditorContext *ed, int sx, int sy) {
             input_commit_patch(ed);
             ed->patch_draw_mode = 0;
         } else {
-            commit_sector(&ed->map, ed->draft_verts, ed->draft_count);
+            commit_sector(&ed->map, ed->draft_verts, ed->draft_count, ed->room_layer);
             ed->selected_sector = ed->map.sector_count - 1;
             ed->selected_platform = -1;
             ed->selected_patch = -1;
@@ -171,18 +171,37 @@ static void input_on_keydown(HWND hwnd, EditorContext *ed, WPARAM wParam) {
     int ctrl  = (GetAsyncKeyState(VK_CONTROL) & 0x8000) != 0;
     int shift = (GetAsyncKeyState(VK_SHIFT) & 0x8000) != 0;
 
+    if (ctrl && (wParam == VK_OEM_4 || wParam == VK_OEM_6)) {
+        if (wParam == VK_OEM_4 && ed->room_layer > -1000000) ed->room_layer--;
+        if (wParam == VK_OEM_6 && ed->room_layer < 1000000) ed->room_layer++;
+        ed->draft_count = 0;
+        ed->has_portal_start = 0;
+        ed->selected_sector = -1;
+        ed->selected_platform = -1;
+        ed->selected_patch = -1;
+        InvalidateRect(hwnd, NULL, FALSE);
+        return;
+    }
+
     if (ctrl && wParam == 'S') {
-        if (map_save("level01.map", &ed->map)) SetWindowTextA(hwnd, "2.5D Map Editor - Saved level01.map!");
+        if (map_save("level01.map", &ed->map)) {
+            SetWindowTextA(hwnd, "2.5D Map Editor - Saved level01.map!");
+        } else {
+            SetWindowTextA(hwnd, "2.5D Map Editor - Save failed!");
+        }
         return;
     }
     if (ctrl && wParam == 'L') {
         if (map_load("level01.map", &ed->map)) {
             ed->draft_count = 0;
-            ed->selected_sector = (ed->map.sector_count > 0) ? 0 : -1;
+            ed->room_layer = input_lowest_room_layer(&ed->map);
+            ed->selected_sector = input_first_sector_on_layer(&ed->map, ed->room_layer);
             ed->selected_platform = -1;
             ed->selected_patch = -1;
             SetWindowTextA(hwnd, "2.5D Map Editor - Loaded level01.map!");
             InvalidateRect(hwnd, NULL, FALSE);
+        } else {
+            SetWindowTextA(hwnd, "2.5D Map Editor - Load failed; current map preserved.");
         }
         return;
     }
@@ -244,7 +263,7 @@ static void input_on_keydown(HWND hwnd, EditorContext *ed, WPARAM wParam) {
         return;
     }
 
-    int32_t hover_decal = input_find_decal_near(&ed->map, ed->raw_wx, ed->raw_wy, 0.55f);
+    int32_t hover_decal = input_find_decal_near(&ed->map, ed->raw_wx, ed->raw_wy, 0.55f, ed->room_layer);
     if (hover_decal >= 0) {
         Entity *d = &ed->map.entities[hover_decal];
         if (wParam == 'Q') { d->z += 0.25f; InvalidateRect(hwnd, NULL, FALSE); return; }
@@ -263,7 +282,7 @@ static void input_on_keydown(HWND hwnd, EditorContext *ed, WPARAM wParam) {
         }
     }
 
-    int32_t hover_light = input_find_light_near(&ed->map, ed->raw_wx, ed->raw_wy, 0.55f);
+    int32_t hover_light = input_find_light_near(&ed->map, ed->raw_wx, ed->raw_wy, 0.55f, ed->room_layer);
     if (hover_light >= 0) {
         Entity *l = &ed->map.entities[hover_light];
         if (wParam == 'C') { l->flags = (uint16_t)((l->flags + 1) % LIGHT_STYLE_COUNT); InvalidateRect(hwnd, NULL, FALSE); return; }

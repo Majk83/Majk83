@@ -5,38 +5,79 @@
 #include "gr_platform.h"
 #include "gr_sector.h"
 
+typedef struct {
+    int32_t sector_id;
+    int32_t wall_idx;
+} ExteriorWall;
+
+static void gr_prepare_patch_index(const Map *map) {
+    free(gr_patch_offsets);
+    free(gr_patch_indices);
+    gr_patch_offsets = NULL;
+    gr_patch_indices = NULL;
+    if (!map || map->sector_count <= 0 || map->patch_count <= 0 || !map->patches) return;
+
+    int32_t *offsets = (int32_t *)calloc((size_t)map->sector_count + 1, sizeof(int32_t));
+    int32_t *indices = (int32_t *)malloc((size_t)map->patch_count * sizeof(int32_t));
+    int32_t *cursor = (int32_t *)malloc((size_t)map->sector_count * sizeof(int32_t));
+    if (!offsets || !indices || !cursor) {
+        free(offsets);
+        free(indices);
+        free(cursor);
+        return;
+    }
+
+    for (int32_t p = 0; p < map->patch_count; p++) {
+        int32_t sec_id = map->patches[p].sector_id;
+        if (sec_id >= 0 && sec_id < map->sector_count) offsets[sec_id + 1]++;
+    }
+    for (int32_t s = 1; s <= map->sector_count; s++) {
+        offsets[s] += offsets[s - 1];
+    }
+    memcpy(cursor, offsets, (size_t)map->sector_count * sizeof(int32_t));
+    for (int32_t p = 0; p < map->patch_count; p++) {
+        int32_t sec_id = map->patches[p].sector_id;
+        if (sec_id >= 0 && sec_id < map->sector_count) {
+            indices[cursor[sec_id]++] = p;
+        }
+    }
+    free(cursor);
+    gr_patch_offsets = offsets;
+    gr_patch_indices = indices;
+}
+
 static void gr_render_exterior_walls_band(
-    const Map *map, const Player *player, const TextureAtlas *atlas, int band_x0, int band_x1
+    const Map *map, const Player *player, const TextureAtlas *atlas,
+    const ExteriorWall *walls, int32_t wall_count, int band_x0, int band_x1
 ) {
-    if (!map || !player || band_x0 > band_x1) return;
+    if (!map || !player || !walls || band_x0 > band_x1) return;
 
     float cos_a = cosf(player->angle), sin_a = sinf(player->angle);
     float focal = (WIDTH * 0.5f) / FOV_SCALE;
     float half_w = WIDTH * 0.5f, half_h = (HEIGHT * 0.5f) + player->pitch;
     int center_x = WIDTH / 2, center_y = HEIGHT / 2;
 
-    for (int32_t s = 0; s < map->sector_count; s++) {
+    for (int32_t i = 0; i < wall_count; i++) {
+        int32_t s = walls[i].sector_id;
         const Sector *sec = map->sectors + s;
         float sec_light = (sec->light_level > 0) ? ((float)sec->light_level / 255.0f) : 0.85f;
         int has_lights = lights_sector_has_any(s);
 
-        for (int32_t i = 0; i < sec->wall_count; i++) {
-            int32_t w_idx = sec->first_wall + i;
-            const Wall *w = map->walls + w_idx;
-            if (w->next_sector >= 0) continue;
+        int32_t w_idx = walls[i].wall_idx;
+        const Wall *w = map->walls + w_idx;
 
-            Vec2 v0 = map->vertices[w->v0];
-            Vec2 v1 = map->vertices[w->v1];
-            float full_dx = v1.x - v0.x, full_dy = v1.y - v0.y;
-            float full_len = sqrtf(full_dx * full_dx + full_dy * full_dy);
+        Vec2 v0 = map->vertices[w->v0];
+        Vec2 v1 = map->vertices[w->v1];
+        float full_dx = v1.x - v0.x, full_dy = v1.y - v0.y;
+        float full_len = sqrtf(full_dx * full_dx + full_dy * full_dy);
 
-            float dx0 = v0.x - player->x, dy0 = v0.y - player->y;
-            float dx1 = v1.x - player->x, dy1 = v1.y - player->y;
-            float tz0 = dx0 * cos_a + dy0 * sin_a, tx0 = -dx0 * sin_a + dy0 * cos_a;
-            float tz1 = dx1 * cos_a + dy1 * sin_a, tx1 = -dx1 * sin_a + dy1 * cos_a;
-            if (tz0 <= NEAR_Z && tz1 <= NEAR_Z) continue;
+        float dx0 = v0.x - player->x, dy0 = v0.y - player->y;
+        float dx1 = v1.x - player->x, dy1 = v1.y - player->y;
+        float tz0 = dx0 * cos_a + dy0 * sin_a, tx0 = -dx0 * sin_a + dy0 * cos_a;
+        float tz1 = dx1 * cos_a + dy1 * sin_a, tx1 = -dx1 * sin_a + dy1 * cos_a;
+        if (tz0 <= NEAR_Z && tz1 <= NEAR_Z) continue;
 
-            float dir_x = (full_len > 1e-4f) ? (full_dx / full_len) : 1.0f;
+        float dir_x = (full_len > 1e-4f) ? (full_dx / full_len) : 1.0f;
             float dir_y = (full_len > 1e-4f) ? (full_dy / full_len) : 0.0f;
             float orig_u0 = v0.x * dir_x + v0.y * dir_y;
             float u0 = orig_u0, u1 = orig_u0 + full_len;
@@ -84,7 +125,7 @@ static void gr_render_exterior_walls_band(
             float fh_oz0 = (fz0 - player->eye_z) * inv_z0, fh_oz1 = (fz1 - player->eye_z) * inv_z1;
             float span_x = (sx1_f - sx0_f > 1e-4f) ? (sx1_f - sx0_f) : 1e-4f;
 
-            for (int x = x0; x <= x1; x++) {
+        for (int x = x0; x <= x1; x++) {
                 float t = ((float)x - sx0_f) / span_x;
                 if (t < 0.0f) t = 0.0f; else if (t > 1.0f) t = 1.0f;
 
@@ -121,7 +162,6 @@ static void gr_render_exterior_walls_band(
                     fabsf(zbuf[(HEIGHT / 2) * WIDTH + x] - z) < 1e-3f) {
                     g_aim_target = (AimTarget){AIM_HIT_MID_WALL, s, w_idx, -1, -1};
                 }
-            }
         }
     }
 }
@@ -245,6 +285,7 @@ static void render_3d_view(const Map *map, const Player *player, const TextureAt
     float anim_time = atlas ? atlas->anim_timer : 0.0f;
     float p_angle   = player ? player->angle : 0.0f;
     float p_pitch   = player ? player->pitch : 0.0f;
+    gr_prepare_patch_index(map);
 
     // 1. Multi-core clear + skybox pass across all OpenMP threads
     #pragma omp parallel for schedule(static)
@@ -273,10 +314,39 @@ static void render_3d_view(const Map *map, const Player *player, const TextureAt
         int32_t start_sec = gr_find_camera_sector(map, px, py, p_eye_z, player->current_sector);
         gr_render_sector(map, player, atlas, anim_time, start_sec, -1, -1, 0, WIDTH - 1, 0);
 
-        // Gather & sort decal sprites front-to-back
-        SortItem decals[MAX_DECALS];
+        int32_t exterior_count = 0;
+        for (int32_t s = 0; s < map->sector_count; s++) {
+            const Sector *sec = &map->sectors[s];
+            for (int32_t i = 0; i < sec->wall_count; i++) {
+                if (map->walls[sec->first_wall + i].next_sector < 0) exterior_count++;
+            }
+        }
+        ExteriorWall *exterior_walls = exterior_count
+            ? (ExteriorWall *)malloc((size_t)exterior_count * sizeof(ExteriorWall)) : NULL;
+        if (exterior_walls) {
+            int32_t out = 0;
+            for (int32_t s = 0; s < map->sector_count; s++) {
+                const Sector *sec = &map->sectors[s];
+                for (int32_t i = 0; i < sec->wall_count; i++) {
+                    int32_t wall_idx = sec->first_wall + i;
+                    if (map->walls[wall_idx].next_sector < 0) {
+                        exterior_walls[out++] = (ExteriorWall){s, wall_idx};
+                    }
+                }
+            }
+        } else {
+            exterior_count = 0;
+        }
+
+        // Gather and sort all decals; the depth buffer makes the draw order safe.
+        int32_t decal_capacity = 0;
+        for (int32_t i = 0; i < map->entity_count; i++) {
+            if (map->entities[i].type_id == ENTITY_TYPE_DECAL) decal_capacity++;
+        }
+        SortItem *decals = decal_capacity
+            ? (SortItem *)malloc((size_t)decal_capacity * sizeof(SortItem)) : NULL;
         int decal_count = 0;
-        for (int32_t i = 0; i < map->entity_count && decal_count < MAX_DECALS; i++) {
+        for (int32_t i = 0; decals && i < map->entity_count; i++) {
             if (map->entities[i].type_id == ENTITY_TYPE_DECAL) {
                 float dx = map->entities[i].x - px;
                 float dy = map->entities[i].y - py;
@@ -295,11 +365,18 @@ static void render_3d_view(const Map *map, const Player *player, const TextureAt
         for (int bx0 = 0; bx0 < WIDTH; bx0 += BAND_W) {
             int bx1 = bx0 + BAND_W - 1;
             if (bx1 >= WIDTH) bx1 = WIDTH - 1;
-            gr_render_exterior_walls_band(map, player, atlas, bx0, bx1);
+            gr_render_exterior_walls_band(map, player, atlas, exterior_walls, exterior_count, bx0, bx1);
             gr_render_exterior_platforms_band(map, player, atlas, bx0, bx1);
             gr_render_decals_band(map, player, atlas, decals, decal_count, bx0, bx1);
         }
+        free(exterior_walls);
+        free(decals);
     }
+
+    free(gr_patch_offsets);
+    free(gr_patch_indices);
+    gr_patch_offsets = NULL;
+    gr_patch_indices = NULL;
 
     int cx = WIDTH / 2, cy = HEIGHT / 2;
     for (int d = -5; d <= 5; d++) {

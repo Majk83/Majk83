@@ -17,7 +17,7 @@
 #include "game_paint.h"
 
 #define MAX_POLY_SPLITS 64
-#define EDITOR_TITLE "2.5D Map Editor [TAB: 3D] (LMB: Sector, B: Platform, U: Patch, M: Portal, L/1-4: Layer)"
+#define EDITOR_TITLE "2.5D Map Editor [Ctrl+[ / Ctrl+]]: Room Level, L/1-4: View"
 
 static BITMAPINFO fb_bmi;
 static EditorContext g_ed;
@@ -120,12 +120,13 @@ static int point_strictly_on_segment(Vec2 p, Vec2 a, Vec2 b) {
     return (dot > 0.001f && len_sq - 0.001f > dot);
 }
 
-static void split_walls_at_vertex(Map *m, int32_t v_idx, int32_t max_sector) {
+static void split_walls_at_vertex(Map *m, int32_t v_idx, int32_t max_sector, int32_t room_layer) {
     if (0 > v_idx) return;
     Vec2 p = m->vertices[v_idx];
 
     for (int32_t s = 0; max_sector > s; s++) {
         Sector *sec = m->sectors + s;
+        if (sec->edit_layer != room_layer) continue;
         for (int32_t w_i = sec->first_wall; sec->first_wall + sec->wall_count > w_i; w_i++) {
             Wall *w = m->walls + w_i;
             if (w->v0 == v_idx || w->v1 == v_idx) continue;
@@ -228,7 +229,7 @@ static Vec2 *subdivide_polygon_with_existing_verts(const Map *m, Vec2 *pts, int 
     return out;
 }
 
-static void commit_sector(Map *m, Vec2 *pts, int count) {
+static void commit_sector(Map *m, Vec2 *pts, int count, int32_t room_layer) {
     if (3 > count) return;
     ensure_clockwise(pts, count);
 
@@ -239,17 +240,19 @@ static void commit_sector(Map *m, Vec2 *pts, int count) {
     Sector *tmp_secs = (Sector *)realloc(m->sectors, (size_t)(m->sector_count + 1) * sizeof(Sector));
     if (!tmp_secs) { free(poly); return; }
     m->sectors = tmp_secs;
-    int32_t new_sec_idx = m->sector_count++;
+    int32_t new_sec_idx = m->sector_count;
 
     for (int i = 0; poly_count > i; i++) {
         int32_t v = get_or_add_vertex(m, poly[i].x, poly[i].y);
-        split_walls_at_vertex(m, v, new_sec_idx);
+        if (v < 0) { free(poly); return; }
+        split_walls_at_vertex(m, v, new_sec_idx, room_layer);
     }
 
     Wall *tmp_walls = (Wall *)realloc(m->walls, (size_t)(m->wall_count + poly_count) * sizeof(Wall));
     if (!tmp_walls) { free(poly); return; }
     m->walls = tmp_walls;
 
+    m->sector_count++;
     int32_t first_wall = m->wall_count;
     m->wall_count += poly_count;
 
@@ -257,8 +260,9 @@ static void commit_sector(Map *m, Vec2 *pts, int count) {
     memset(sec, 0, sizeof(Sector));
     sec->first_wall = first_wall;
     sec->wall_count = poly_count;
-    sec->floor_z = 0.0f;
-    sec->ceiling_z = 4.0f;
+    sec->edit_layer = room_layer;
+    sec->floor_z = (float)room_layer * ROOM_LAYER_HEIGHT;
+    sec->ceiling_z = sec->floor_z + ROOM_LAYER_HEIGHT;
     sec->floor_tex = 1;
     sec->ceiling_tex = 2;
     sec->light_level = 200;
@@ -285,19 +289,20 @@ static void commit_sector(Map *m, Vec2 *pts, int count) {
     free(poly);
 }
 
-static void editor_create_portal_between(Map *m, Vec2 p0, Vec2 p1) {
+static void editor_create_portal_between(Map *m, Vec2 p0, Vec2 p1, int32_t room_layer) {
     int32_t v0 = get_or_add_vertex(m, p0.x, p0.y);
     int32_t v1 = get_or_add_vertex(m, p1.x, p1.y);
     if (0 > v0 || 0 > v1 || v0 == v1) return;
 
-    split_walls_at_vertex(m, v0, m->sector_count);
-    split_walls_at_vertex(m, v1, m->sector_count);
+    split_walls_at_vertex(m, v0, m->sector_count, room_layer);
+    split_walls_at_vertex(m, v1, m->sector_count, room_layer);
 
     int32_t sec_a = -1, wall_a = -1;
     int32_t sec_b = -1, wall_b = -1;
 
     for (int32_t s = 0; m->sector_count > s; s++) {
         const Sector *sec = m->sectors + s;
+        if (sec->edit_layer != room_layer) continue;
         for (int32_t i = 0; sec->wall_count > i; i++) {
             int32_t w_idx = sec->first_wall + i;
             const Wall *w = m->walls + w_idx;
@@ -374,7 +379,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
             return 0;
 
         case WM_KEYDOWN:
-            if (wParam == VK_TAB) {
+            if (wParam == VK_TAB && (lParam & (1L << 30)) == 0) {
                 editor_toggle_3d_mode(hwnd);
                 return 0;
             }
@@ -384,6 +389,8 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
                 } else if (wParam == 'S' && (GetKeyState(VK_CONTROL) & 0x8000)) {
                     if (map_save("level01.map", &g_ed.map)) {
                         SetWindowTextA(hwnd, "3D Visual Mode - Saved level01.map!");
+                    } else {
+                        SetWindowTextA(hwnd, "3D Visual Mode - Save failed!");
                     }
                 } else if (wParam == 'T') {
                     gp_apply_paint(&g_ed.map, &g_textures, 1, 0);
@@ -479,9 +486,10 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
                     .portal_draw_mode = g_ed.portal_draw_mode,
                     .platform_draw_mode = g_ed.platform_draw_mode,
                     .patch_draw_mode = g_ed.patch_draw_mode,
-                    .has_portal_start = g_ed.has_portal_start,
-                    .portal_p0 = g_ed.portal_p0,
-                    .view_layer = g_ed.view_layer
+                            .has_portal_start = g_ed.has_portal_start,
+                            .portal_p0 = g_ed.portal_p0,
+                            .view_layer = g_ed.view_layer,
+                            .room_layer = g_ed.room_layer
                 };
                 render_editor(&rs);
                 hud_draw_background();
@@ -523,8 +531,18 @@ int main(void) {
     g_ed.selected_platform = -1;
     g_ed.selected_patch = -1;
     g_ed.view_layer = VIEW_LAYER_ALL;
+    g_ed.room_layer = 0;
     strcpy(g_ed.map.magic, MAP_MAGIC);
     g_ed.map.version = MAP_VERSION;
+    int startup_load_failed = 0;
+    if (GetFileAttributesA("level01.map") != INVALID_FILE_ATTRIBUTES) {
+        if (map_load("level01.map", &g_ed.map)) {
+            g_ed.room_layer = input_lowest_room_layer(&g_ed.map);
+            g_ed.selected_sector = input_first_sector_on_layer(&g_ed.map, g_ed.room_layer);
+        } else {
+            startup_load_failed = 1;
+        }
+    }
 
     HINSTANCE hInst = GetModuleHandleA(NULL);
     WNDCLASSA wc = {0};
@@ -532,16 +550,29 @@ int main(void) {
     wc.hInstance = hInst;
     wc.hCursor = LoadCursor(NULL, IDC_ARROW);
     wc.lpszClassName = "MapEditorWnd";
-    RegisterClassA(&wc);
+    if (!RegisterClassA(&wc)) {
+        textures_free(&g_textures);
+        map_free(&g_ed.map);
+        return 1;
+    }
 
     RECT wr = {0, 0, WIDTH, HEIGHT};
     AdjustWindowRect(&wr, WS_OVERLAPPEDWINDOW, FALSE);
 
-    CreateWindowA("MapEditorWnd", EDITOR_TITLE,
-                  WS_OVERLAPPEDWINDOW | WS_VISIBLE,
-                  CW_USEDEFAULT, CW_USEDEFAULT,
-                  wr.right - wr.left, wr.bottom - wr.top,
-                  NULL, NULL, hInst, NULL);
+    HWND hwnd = CreateWindowA("MapEditorWnd", EDITOR_TITLE,
+                              WS_OVERLAPPEDWINDOW | WS_VISIBLE,
+                              CW_USEDEFAULT, CW_USEDEFAULT,
+                              wr.right - wr.left, wr.bottom - wr.top,
+                              NULL, NULL, hInst, NULL);
+    if (!hwnd) {
+        textures_free(&g_textures);
+        map_free(&g_ed.map);
+        return 1;
+    }
+    if (startup_load_failed) {
+        MessageBoxA(hwnd, "level01.map could not be loaded. The editor opened with an empty map.",
+                    "Map load failed", MB_OK | MB_ICONERROR);
+    }
 
     MSG msg;
     while (GetMessageA(&msg, NULL, 0, 0)) {

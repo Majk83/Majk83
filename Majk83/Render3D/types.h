@@ -5,7 +5,8 @@
 #include "config.h"
 
 #define MAP_MAGIC "MAP1"
-#define MAP_VERSION 3
+#define MAP_VERSION 4
+#define ROOM_LAYER_HEIGHT 4.0f
 
 #define TEX_MASK (TEX_W - 1)
 #define MAX_PLATFORM_VERTS 8
@@ -67,6 +68,7 @@ typedef struct {
 typedef struct {
     int32_t first_wall;
     int32_t wall_count;
+    int32_t edit_layer;
     float floor_z;
     float ceiling_z;
     float floor_slope;

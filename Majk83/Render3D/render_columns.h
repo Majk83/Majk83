@@ -10,6 +10,8 @@
 #include "lights.h"
 
 extern float zbuf[WIDTH * HEIGHT];
+static int32_t *gr_patch_offsets;
+static int32_t *gr_patch_indices;
 
 static inline uint32_t sky_hash2(int x, int y) {
     uint32_t h = (uint32_t)(x * 374761393 + y * 668265263);
@@ -148,11 +150,15 @@ static inline void gr_draw_flat_column(
             dh_dz    = 0.0f;
         }
 
-        for (int32_t p = 0; p < map->patch_count; p++) {
-            if (map->patches[p].sector_id == sec_id &&
-                map->patches[p].surface == is_ceiling) {
-                has_patches = 1;
-                break;
+        if (gr_patch_offsets) {
+            has_patches = gr_patch_offsets[sec_id] < gr_patch_offsets[sec_id + 1];
+        } else {
+            for (int32_t p = 0; p < map->patch_count; p++) {
+                if (map->patches[p].sector_id == sec_id &&
+                    map->patches[p].surface == is_ceiling) {
+                    has_patches = 1;
+                    break;
+                }
             }
         }
     }
@@ -179,8 +185,12 @@ static inline void gr_draw_flat_column(
         int32_t hit_patch      = -1;
 
         if (has_patches && atlas) {
-            for (int32_t p = map->patch_count - 1; p >= 0; p--) {
+            int32_t first_patch = gr_patch_offsets ? gr_patch_offsets[sec_id] : 0;
+            int32_t last_patch = gr_patch_offsets ? gr_patch_offsets[sec_id + 1] : map->patch_count;
+            for (int32_t k = last_patch - 1; k >= first_patch; k--) {
+                int32_t p = gr_patch_offsets ? gr_patch_indices[k] : k;
                 const SurfacePatch *sp = &map->patches[p];
+                if (sp->sector_id != sec_id) continue;
                 if (sp->sector_id == sec_id && sp->surface == is_ceiling) {
                     if (rc_point_in_poly(sp->verts, sp->vert_count, wx, wy)) {
                         const Texture *pt = textures_get(atlas, sp->tex_id);

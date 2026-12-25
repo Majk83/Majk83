@@ -323,8 +323,16 @@ static inline void player_update(Player *p, const Map *m, const PlayerInput *in,
 
     float cos_a = cosf(p->angle);
     float sin_a = sinf(p->angle);
-    float move_dx = (cos_a * in->forward - sin_a * in->strafe) * speed * dt;
-    float move_dy = (sin_a * in->forward + cos_a * in->strafe) * speed * dt;
+    float forward = in->forward;
+    float strafe = in->strafe;
+    float input_len_sq = forward * forward + strafe * strafe;
+    if (input_len_sq > 1.0f) {
+        float inv_len = 1.0f / sqrtf(input_len_sq);
+        forward *= inv_len;
+        strafe *= inv_len;
+    }
+    float move_dx = (cos_a * forward - sin_a * strafe) * speed * dt;
+    float move_dy = (sin_a * forward + cos_a * strafe) * speed * dt;
 
     float move_len = sqrtf(move_dx * move_dx + move_dy * move_dy);
     int steps = (int)ceilf(move_len / 0.08f);
